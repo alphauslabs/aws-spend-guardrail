@@ -2,18 +2,18 @@
 
 ## 1. Config
 
-- [ ] 1.1 Add `callers` to `AIScope` and `ResolvedAIScope` in `config/ai.go` (entries `{role|user, hourly_usd, daily_usd, monthly_usd}`, sorted by key, no defaults inherited) and to `config/schema.json`; verify with resolve tests for an account and an OU scope.
-- [ ] 1.2 Validate caller entries (D8): one of role or user, IAM name pattern with an ARN hint, at least one cap, non-negative, no duplicates, caller cap not above the scope cap; verify with a table test covering each refusal and the field it names.
-- [ ] 1.3 Widen `LiftIDPattern` to accept the `:role/<name>` and `:user/<name>` suffix; verify a caller lift id validates and a malformed one fails.
-- [ ] 1.4 Classify caller changes in `aiChanges` and merge them in `stricterAI` (D7); verify with tests: a new entry and a lower cap tighten, a raised cap, removed cap, and removed entry loosen and stay out of the stricter config until approved.
-- [ ] 1.5 Word caller changes in approval text (`internal/guard/approvaltext.go`), naming the caller, the account with its name, and both caps; verify with an approval text test.
-- [ ] 1.6 Document `callers` in `docs/ai-guard.md` (config, how callers are matched, SSO roles, API keys, totals starting when the entry applies, mantle not counted, management account not denied) and in the config reference; verify the doc's example validates with `guardrail validate`.
+- [x] 1.1 Add `callers` to `AIScope` and `ResolvedAIScope` in `config/ai.go` (entries `{role|user, hourly_usd, daily_usd, monthly_usd}`, sorted by key, no defaults inherited) and to `config/schema.json`; verify with resolve tests for an account and an OU scope.
+- [x] 1.2 Validate caller entries (D8): one of role or user, IAM name pattern with an ARN hint, at least one cap, non-negative, no duplicates, caller cap not above the scope cap; verify with a table test covering each refusal and the field it names.
+- [x] 1.3 Widen `LiftIDPattern` to accept the `:role/<name>` and `:user/<name>` suffix; verify a caller lift id validates and a malformed one fails.
+- [x] 1.4 Classify caller changes in `aiChanges` and merge them in `stricterAI` (D7); verify with tests: a new entry and a lower cap tighten, a raised cap, removed cap, and removed entry loosen and stay out of the stricter config until approved.
+- [x] 1.5 Word caller changes in approval text (`internal/guard/approvaltext.go`), naming the caller, the account with its name, and both caps; verify with an approval text test.
+- [x] 1.6 Document `callers` in `docs/ai-guard.md` (config, how callers are matched, SSO roles, API keys, totals starting when the entry applies, mantle not counted, management account not denied) and in the config reference; verify the doc's example validates with `guardrail validate`.
 
 ## 2. Counting
 
-- [ ] 2.1 Read `userIdentity.principalId` into `Record.PrincipalID` in `internal/activity/record.go`; verify with record tests for a role session, an IAM user, and a record without it.
-- [ ] 2.2 Add the shared caller helper in `internal/packs/ai` (D2), returning the caller key and unique id, and use it in `callerMatches`; verify with tests for an assumed role, a user with a path, an API key user, root, and an AWS service.
-- [ ] 2.3 Add caller totals to the store (D3): `AddUsage` writes `usage#ai#<account>#<key>` when the caller is named, `Totals` takes a caller key; verify with `internal/awsx` tests and the activitytest fake.
+- [x] 2.1 Read `userIdentity.principalId` into `Record.PrincipalID` in `internal/activity/record.go`; verify with record tests for a role session, an IAM user, and a record without it.
+- [x] 2.2 Add the shared caller helper in `internal/packs/ai` (D2), returning the caller key and unique id, and use it in `callerMatches`; verify with tests for an assumed role, a user with a path, an API key user, root, and an AWS service.
+- [x] 2.3 Add caller totals to the store (D3): `AddUsage` writes `usage#ai#<account>#<key>` when the caller is named, `Totals` takes a caller key; verify with `internal/awsx` tests and the activitytest fake.
 - [ ] 2.4 Pass `CallersFor` from `internal/guard/fast.go` with the account-beats-OU rule; verify an OU entry gives each member account its own budget in a fast-path test.
 - [ ] 2.5 Confirm mantle usage writes no caller totals; verify with a metrics-reader test where a role's mantle-only spend passes its cap and nothing is cut off.
 

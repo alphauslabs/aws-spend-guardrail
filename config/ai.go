@@ -39,6 +39,41 @@ type AIScope struct {
 	AccountID string `json:"account_id,omitempty"`
 	OUID      string `json:"ou_id,omitempty"`
 	AICaps
+	// Callers caps named roles and IAM users, each per account the scope
+	// covers (add-caller-caps D1).
+	Callers []AICaller `json:"callers,omitempty"`
+}
+
+// AICaller is one caller's caps inside an AI scope: an IAM role or IAM user
+// named by its name, not its ARN. Zero means no cap.
+type AICaller struct {
+	Role       string  `json:"role,omitempty"`
+	User       string  `json:"user,omitempty"`
+	HourlyUSD  float64 `json:"hourly_usd,omitempty"`
+	DailyUSD   float64 `json:"daily_usd,omitempty"`
+	MonthlyUSD float64 `json:"monthly_usd,omitempty"`
+}
+
+// Key is how the guard names the caller: role/<name> or user/<name>.
+func (c AICaller) Key() string {
+	if c.User != "" {
+		return CallerUser + "/" + c.User
+	}
+	return CallerRole + "/" + c.Role
+}
+
+// Caller kinds, the first part of a caller key.
+const (
+	CallerRole = "role"
+	CallerUser = "user"
+)
+
+// ResolvedAICaller is a caller's caps as the guard applies them.
+type ResolvedAICaller struct {
+	Key        string  `json:"key"`
+	HourlyUSD  float64 `json:"hourly_usd,omitempty"`
+	DailyUSD   float64 `json:"daily_usd,omitempty"`
+	MonthlyUSD float64 `json:"monthly_usd,omitempty"`
 }
 
 // Target returns what the AI scope covers.
@@ -88,6 +123,19 @@ type ResolvedAIScope struct {
 	// Blocked is the scope's blocked kinds, sorted, after inheriting the
 	// defaults; nil or empty blocks nothing (add-ai-blocked D1).
 	Blocked []string `json:"blocked,omitempty"`
+	// Callers are the scope's caller caps, sorted by key; they take the
+	// scope's mode and inherit no caps (add-caller-caps).
+	Callers []ResolvedAICaller `json:"callers,omitempty"`
+}
+
+// Caller returns the scope's caps for a caller key, if it names it.
+func (s ResolvedAIScope) Caller(key string) (ResolvedAICaller, bool) {
+	for _, c := range s.Callers {
+		if c.Key == key {
+			return c, true
+		}
+	}
+	return ResolvedAICaller{}, false
 }
 
 // Blocks reports whether the scope denies a kind: only in enforce mode
@@ -200,22 +248,41 @@ func (a *AISection) resolve() *ResolvedAI {
 			MonthlyUSD: pick(s.MonthlyUSD, def.MonthlyUSD),
 			Mode:       mode,
 			Blocked:    bl,
+			Callers:    resolveCallers(s.Callers),
 		})
 	}
 	sort.Slice(r.Scopes, func(i, j int) bool { return r.Scopes[i].Target.String() < r.Scopes[j].Target.String() })
 	return r
 }
 
-// LiftIDPattern is the shape of a cutoff id: ai:<account>:<UTC minute>.
-const LiftIDPattern = `^ai:[0-9]{12}:[0-9]{8}T[0-9]{4}$`
+func resolveCallers(in []AICaller) []ResolvedAICaller {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]ResolvedAICaller, 0, len(in))
+	for _, c := range in {
+		out = append(out, ResolvedAICaller{Key: c.Key(), HourlyUSD: c.HourlyUSD, DailyUSD: c.DailyUSD, MonthlyUSD: c.MonthlyUSD})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
+// LiftIDPattern is the shape of a cutoff id: ai:<account>:<UTC minute>, and
+// for a caller cutoff :role/<name> or :user/<name> after it (add-caller-caps D4).
+const LiftIDPattern = `^ai:[0-9]{12}:[0-9]{8}T[0-9]{4}(:(role|user)/[A-Za-z0-9+=,.@_-]{1,64})?$`
+
+// IAMNamePattern is the shape of an IAM role or user name.
+const IAMNamePattern = `^[A-Za-z0-9+=,.@_-]{1,64}$`
 
 var (
 	liftIDRe   = regexp.MustCompile(LiftIDPattern)
 	regionRe   = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-[0-9]$`)
 	iamCallRe  = regexp.MustCompile(`^arn:aws[a-z-]*:(iam|sts)::[0-9]{12}:[A-Za-z0-9+=,.@_/-]+$`)
+	iamNameRe  = regexp.MustCompile(IAMNamePattern)
 	aiFields   = []string{"defaults", "scopes", "models", "regions", "api_key_callers", "prices", "lifts", "unknown_models"}
 	capFields  = []string{"hourly_usd", "daily_usd", "monthly_usd", "mode", "blocked"}
-	aiScopeFld = append([]string{"account_id", "ou_id"}, capFields...)
+	aiScopeFld = append([]string{"account_id", "ou_id", "callers"}, capFields...)
+	callerFlds = []string{"role", "user", "hourly_usd", "daily_usd", "monthly_usd"}
 )
 
 // ai checks the "ai" section's shape.
@@ -256,13 +323,16 @@ func (c *checker) ai(v json.RawMessage) {
 					c.pattern(join(f, "ou_id"), ou, ouIDRe, "an OU id like ou-ab12-cd34ef56")
 				}
 				c.caps(f, o)
+				if cv, ok := o["callers"]; ok {
+					c.callers(join(f, "callers"), cv)
+				}
 			}
 		}
 	}
 	c.strings("ai.models", obj, nil, "")
 	c.strings("ai.regions", obj, regionRe, "an AWS region like us-east-1")
 	c.strings("ai.api_key_callers", obj, iamCallRe, "an IAM user or role ARN")
-	c.strings("ai.lifts", obj, liftIDRe, "a cutoff id like ai:111122223333:20261111T0930")
+	c.strings("ai.lifts", obj, liftIDRe, "a cutoff id like ai:111122223333:20261111T0930 or ai:111122223333:20261111T0930:role/app-chatbot")
 	if pv, ok := obj["prices"]; ok {
 		if o := c.object("ai.prices", pv); o != nil {
 			names := make([]string, 0, len(o))
@@ -287,6 +357,61 @@ func (c *checker) ai(v json.RawMessage) {
 				}
 			}
 		}
+	}
+}
+
+// callers checks an AI scope's caller entries (add-caller-caps D8).
+func (c *checker) callers(field string, raw json.RawMessage) {
+	var list []json.RawMessage
+	if err := json.Unmarshal(raw, &list); err != nil || isNull(raw) {
+		c.add(field, "must be an array")
+		return
+	}
+	for i, v := range list {
+		f := fmt.Sprintf("%s[%d]", field, i)
+		o := c.object(f, v)
+		if o == nil {
+			continue
+		}
+		c.unknown(f, o, callerFlds)
+		role, hasRole := o["role"]
+		user, hasUser := o["user"]
+		switch {
+		case hasRole && hasUser:
+			c.add(f, "set role or user, not both")
+		case !hasRole && !hasUser:
+			c.add(f, "role or user is required")
+		case hasRole:
+			c.iamName(join(f, "role"), role, "role")
+		default:
+			c.iamName(join(f, "user"), user, "user")
+		}
+		hasCap := false
+		for _, n := range []string{"hourly_usd", "daily_usd", "monthly_usd"} {
+			if raw, ok := o[n]; ok {
+				c.nonNegative(join(f, n), raw)
+				var v float64
+				if json.Unmarshal(raw, &v) == nil && v > 0 {
+					hasCap = true
+				}
+			}
+		}
+		if !hasCap {
+			c.add(f, "set at least one of hourly_usd, daily_usd, and monthly_usd")
+		}
+	}
+}
+
+func (c *checker) iamName(field string, raw json.RawMessage, kind string) {
+	s, ok := c.str(field, raw)
+	if !ok {
+		return
+	}
+	switch {
+	case strings.HasPrefix(s, "arn:"):
+		c.add(field, fmt.Sprintf("give the %s's name, not its ARN, got %q", kind, s))
+	case !iamNameRe.MatchString(s):
+		c.add(field, fmt.Sprintf("must be an IAM %s name, got %q", kind, s))
 	}
 }
 
@@ -384,6 +509,46 @@ func aiSemantics(a *AISection) []Problem {
 		seen[t] = i
 		if t.Kind == "ou" && strings.HasPrefix(t.ID, "r-") {
 			probs = append(probs, Problem{Field: fmt.Sprintf("ai.scopes[%d].ou_id", i), Message: "the organization root cannot be an AI scope; name OUs or accounts instead"})
+		}
+		probs = append(probs, callerSemantics(fmt.Sprintf("ai.scopes[%d]", i), s, a.Defaults)...)
+	}
+	return probs
+}
+
+// callerSemantics refuses a caller named twice in a scope, and a caller cap
+// above the scope's cap for the same window (add-caller-caps D8).
+func callerSemantics(field string, s AIScope, defaults *AICaps) []Problem {
+	var probs []Problem
+	var def AICaps
+	if defaults != nil {
+		def = *defaults
+	}
+	pick := func(v, d float64) float64 {
+		if v != 0 {
+			return v
+		}
+		return d
+	}
+	scope := map[string]float64{"hourly_usd": pick(s.HourlyUSD, def.HourlyUSD), "daily_usd": pick(s.DailyUSD, def.DailyUSD), "monthly_usd": pick(s.MonthlyUSD, def.MonthlyUSD)}
+	seen := map[string]int{}
+	for i, c := range s.Callers {
+		f := fmt.Sprintf("%s.callers[%d]", field, i)
+		if c.Role == "" && c.User == "" {
+			continue // already reported
+		}
+		k := c.Key()
+		if prev, ok := seen[k]; ok {
+			probs = append(probs, Problem{Field: f, Message: fmt.Sprintf("%s is already listed at %s.callers[%d]", k, field, prev)})
+			continue
+		}
+		seen[k] = i
+		for _, w := range []struct {
+			name string
+			v    float64
+		}{{"hourly_usd", c.HourlyUSD}, {"daily_usd", c.DailyUSD}, {"monthly_usd", c.MonthlyUSD}} {
+			if sc := scope[w.name]; sc > 0 && w.v > sc {
+				probs = append(probs, Problem{Field: join(f, w.name), Message: fmt.Sprintf("$%s is above the scope's %s of $%s", money(w.v), w.name, money(sc))})
+			}
 		}
 	}
 	return probs

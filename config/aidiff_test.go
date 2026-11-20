@@ -47,6 +47,13 @@ func TestAIChangeClassification(t *testing.T) {
 		{"default mode to dry-run", `{"defaults":{"mode":"enforce"}}`, `{}`, Loosening},
 		{"lift added", `{}`, `{"lifts":["ai:111122223333:20261111T0930"]}`, Loosening},
 		{"lift removed", `{"lifts":["ai:111122223333:20261111T0930"]}`, `{}`, Notice},
+		{"caller added", `{"scopes":[` + acct + `}]}`, `{"scopes":[` + acct + `,"callers":[{"role":"a","daily_usd":5}]}]}`, Tightening},
+		{"caller removed", `{"scopes":[` + acct + `,"callers":[{"role":"a","daily_usd":5}]}]}`, `{"scopes":[` + acct + `}]}`, Loosening},
+		{"caller cap lowered", `{"scopes":[` + acct + `,"callers":[{"role":"a","daily_usd":5}]}]}`, `{"scopes":[` + acct + `,"callers":[{"role":"a","daily_usd":4}]}]}`, Tightening},
+		{"caller cap added", `{"scopes":[` + acct + `,"callers":[{"role":"a","daily_usd":5}]}]}`, `{"scopes":[` + acct + `,"callers":[{"role":"a","daily_usd":5,"hourly_usd":1}]}]}`, Tightening},
+		{"caller cap raised", `{"scopes":[` + acct + `,"callers":[{"role":"a","daily_usd":5}]}]}`, `{"scopes":[` + acct + `,"callers":[{"role":"a","daily_usd":6}]}]}`, Loosening},
+		{"caller cap removed", `{"scopes":[` + acct + `,"callers":[{"user":"a","daily_usd":5,"hourly_usd":1}]}]}`, `{"scopes":[` + acct + `,"callers":[{"user":"a","daily_usd":5}]}]}`, Loosening},
+		{"caller lift added", `{}`, `{"lifts":["ai:111122223333:20261111T0930:role/a"]}`, Loosening},
 	}
 	for _, c := range cases {
 		ch := only1(t, Diff(aiDoc(t, c.from), aiDoc(t, c.to)))
@@ -110,5 +117,30 @@ func TestUnknownModelsClassified(t *testing.T) {
 	}
 	if s := stricterAI(count, count); s.UnknownModels != UnknownCount {
 		t.Fatalf("count kept: %+v", s)
+	}
+}
+
+// Caller loosening waits for approval in the stricter config (add-caller-caps D7).
+func TestStricterKeepsCallerCaps(t *testing.T) {
+	a := aiDoc(t, `{"scopes":[{"account_id":"111122223333","callers":[{"role":"a","daily_usd":5,"hourly_usd":1},{"role":"gone","daily_usd":3}]}]}`)
+	d := aiDoc(t, `{"scopes":[{"account_id":"111122223333","callers":[{"role":"a","daily_usd":9},{"role":"new","monthly_usd":7}]}]}`)
+	s, _ := Stricter(a, d).AI.Scope(Target{Kind: "account", ID: "111122223333"})
+	want := []ResolvedAICaller{{Key: "role/a", HourlyUSD: 1, DailyUSD: 5}, {Key: "role/gone", DailyUSD: 3}, {Key: "role/new", MonthlyUSD: 7}}
+	if len(s.Callers) != len(want) {
+		t.Fatalf("callers: %+v", s.Callers)
+	}
+	for i := range want {
+		if s.Callers[i] != want[i] {
+			t.Errorf("caller %d: got %+v, want %+v", i, s.Callers[i], want[i])
+		}
+	}
+	ch := Diff(a, d)
+	if !HasLoosening(ch) {
+		t.Fatal("raising and removing caller caps must be a loosening")
+	}
+	for _, c := range ch {
+		if c.Caller == "" {
+			t.Errorf("caller change without a caller: %s", c)
+		}
 	}
 }

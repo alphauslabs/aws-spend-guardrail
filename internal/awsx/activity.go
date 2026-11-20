@@ -35,8 +35,10 @@ const UsageRetention = 40 * 24 * time.Hour
 //	usage#<pack>#<account>        m#<YYYYMMDDHHMM>   usd            (minute)
 //	usage#<pack>#<account>        d#<YYYYMMDD>       usd            (day)
 //	usage#<pack>#<account>        M#<YYYYMM>         usd            (month)
+//	usage#<pack>#<account>#<caller>  m#, d#, M#      usd            (a named caller)
 //	usageh#<pack>#<YYYYMMDDHH>    <account>#<model>  calls,in,out,usd
 //	cutoff#<pack>                 <account>          doc
+//	cutoff#<pack>                 <account>#<caller> doc            (a caller cutoff)
 //	activity                      <name>             doc
 //
 // Counters are atomic ADDs and expire after UsageRetention through the
@@ -83,6 +85,20 @@ func (s *ActivityStore) AddUsage(ctx context.Context, pack string, u activity.Us
 	}
 	return s.add(ctx, "usageh#"+pack+"#"+t.Format("2006010215"), u.Account+"#"+u.Model,
 		map[string]float64{"calls": float64(u.Calls), "in": float64(u.In), "out": float64(u.Out), "usd": u.USD}, exp)
+}
+
+// AddCallerUsage adds a priced call to its caller's counters in its account
+// (add-caller-caps D3).
+func (s *ActivityStore) AddCallerUsage(ctx context.Context, pack string, u activity.Usage) error {
+	t := u.Time.UTC()
+	exp := t.Add(UsageRetention)
+	pk := "usage#" + pack + "#" + activity.CallerTotalsKey(u.Account, u.CallerKey)
+	for _, sk := range []string{"m#" + t.Format("200601021504"), "d#" + t.Format("20060102"), "M#" + t.Format("200601")} {
+		if err := s.add(ctx, pk, sk, map[string]float64{"usd": u.USD}, exp); err != nil {
+			return fmt.Errorf("add caller usage: %w", err)
+		}
+	}
+	return nil
 }
 
 func num(item map[string]ddbtypes.AttributeValue, name string) float64 {
@@ -198,12 +214,12 @@ func (s *ActivityStore) Cutoffs(ctx context.Context, pack string) ([]activity.Cu
 
 // PutCutoff records a cutoff.
 func (s *ActivityStore) PutCutoff(ctx context.Context, c activity.Cutoff) error {
-	return s.putDoc(ctx, "cutoff#"+c.Pack, c.Account, c)
+	return s.putDoc(ctx, "cutoff#"+c.Pack, c.Key(), c)
 }
 
-// DeleteCutoff forgets a cutoff.
-func (s *ActivityStore) DeleteCutoff(ctx context.Context, pack, account string) error {
-	_, err := s.API.DeleteItem(ctx, &dynamodb.DeleteItemInput{TableName: aws.String(s.Table), Key: key("cutoff#"+pack, account)})
+// DeleteCutoff forgets a cutoff by its key.
+func (s *ActivityStore) DeleteCutoff(ctx context.Context, pack, k string) error {
+	_, err := s.API.DeleteItem(ctx, &dynamodb.DeleteItemInput{TableName: aws.String(s.Table), Key: key("cutoff#"+pack, k)})
 	return err
 }
 

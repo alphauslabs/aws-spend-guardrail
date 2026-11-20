@@ -18,8 +18,11 @@ const (
 
 // Change is one difference between two resolved configs.
 type Change struct {
-	Target    Target    `json:"target"` // empty for a change that isn't about a scope or account
-	Field     string    `json:"field"`  // "scope" for an added or removed scope
+	Target Target `json:"target"` // empty for a change that isn't about a scope or account
+	Field  string `json:"field"`  // "scope" for an added or removed scope
+	// Caller is the caller key (role/<name> or user/<name>) for a change to
+	// an AI scope's caller entry (add-caller-caps).
+	Caller    string    `json:"caller,omitempty"`
 	From      string    `json:"from,omitempty"`
 	To        string    `json:"to,omitempty"`
 	Direction Direction `json:"direction"`
@@ -48,6 +51,15 @@ func (c Change) String() string {
 		return fmt.Sprintf("%s: scope added (%s)", c.Target, c.Direction)
 	case c.Field == "scope":
 		return fmt.Sprintf("%s: scope removed (%s)", c.Target, c.Direction)
+	case c.Caller != "":
+		from, to := c.From, c.To
+		if from == "" {
+			from = "(none)"
+		}
+		if to == "" {
+			to = "(none)"
+		}
+		return fmt.Sprintf("%s: %s %s %s -> %s (%s)", c.Target, c.Field, c.Caller, from, to, c.Direction)
 	default:
 		return fmt.Sprintf("%s: %s %s -> %s (%s)", c.Target, c.Field, c.From, c.To, c.Direction)
 	}

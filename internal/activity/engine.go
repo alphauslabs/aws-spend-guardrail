@@ -19,10 +19,15 @@ type Usage struct {
 	Time    time.Time // when CloudTrail recorded the call
 	Model   string
 	Caller  string
-	Region  string
-	Calls   int64
-	In, Out int64
-	USD     float64
+	// CallerKey names the caller as caller caps do (role/<name> or
+	// user/<name>), and CallerID is its unique IAM id; both are empty for
+	// usage with no caller, such as mantle usage (add-caller-caps D2).
+	CallerKey string
+	CallerID  string
+	Region    string
+	Calls     int64
+	In, Out   int64
+	USD       float64
 	// Unpriced: the model has no price, and the call was counted at the
 	// highest known price (add-unknown-model-policy D4).
 	Unpriced bool
@@ -61,6 +66,12 @@ type PackRun struct {
 	// account no scope covers.
 	DefaultEnforce bool
 	Lifts          map[string]bool
+	// CallersFor returns the caller caps that apply in an account, by caller
+	// key; nil when no scope names callers (add-caller-caps).
+	CallersFor func(account string) map[string]Caps
+	// CallerPolicies keeps the caller cutoff policies; nil cuts off the
+	// account instead of a caller.
+	CallerPolicies CallerPolicies
 	// Detail is added to every cutoff and would-cutoff event, e.g. the price
 	// version in use.
 	Detail map[string]any
@@ -71,16 +82,37 @@ type Totals struct {
 	Hour, Day, Month float64
 }
 
-// Cutoff is an account cut off (or that would be, in dry-run) by a pack.
+// CallerTotalsKey is what Totals takes for a caller's totals in an account.
+func CallerTotalsKey(account, caller string) string { return account + "#" + caller }
+
+// Cutoff is an account cut off (or that would be, in dry-run) by a pack, or a
+// caller in an account (add-caller-caps D4).
 type Cutoff struct {
-	ID       string    `json:"id"`
-	Pack     string    `json:"pack"`
-	Account  string    `json:"account"`
+	ID      string `json:"id"`
+	Pack    string `json:"pack"`
+	Account string `json:"account"`
+	// Caller is the caller key of a caller cutoff, empty for an account.
+	Caller string `json:"caller,omitempty"`
+	// UniqueIDs are the caller's unique IAM ids seen while cut off, which
+	// the caller cutoff policy denies.
+	UniqueIDs []string `json:"unique_ids,omitempty"`
+	// Policy is which caller cutoff policy holds the caller, from 1; 0 while
+	// it isn't in one.
+	Policy   int       `json:"policy,omitempty"`
 	At       time.Time `json:"at"`
 	Rule     string    `json:"rule"`              // hourly_cap, daily_cap, monthly_cap, or a tripwire
 	CapUSD   float64   `json:"cap_usd,omitempty"` // the cap passed, for cap rules
 	Detail   string    `json:"detail"`
 	Attached bool      `json:"attached"` // false: dry-run
+}
+
+// Key is the cutoff's key among its pack's cutoffs: the account, and for a
+// caller cutoff the caller after it.
+func (c Cutoff) Key() string {
+	if c.Caller != "" {
+		return CallerTotalsKey(c.Account, c.Caller)
+	}
+	return c.Account
 }
 
 // Summary is one account and model's usage for an hour.
@@ -97,11 +129,16 @@ type Store interface {
 	// AddUsage adds a priced call to the minute, hour-by-model, day and month
 	// counters of its account.
 	AddUsage(ctx context.Context, pack string, u Usage) error
+	// AddCallerUsage adds a priced call to the minute, day, and month counters
+	// of its caller in its account, read back with Totals for
+	// CallerTotalsKey(account, caller) (add-caller-caps D3).
+	AddCallerUsage(ctx context.Context, pack string, u Usage) error
 	Totals(ctx context.Context, pack, account string, now time.Time) (Totals, error)
 	HourSummaries(ctx context.Context, pack string, hour time.Time) ([]Summary, error)
 	Cutoffs(ctx context.Context, pack string) ([]Cutoff, error)
 	PutCutoff(ctx context.Context, c Cutoff) error
-	DeleteCutoff(ctx context.Context, pack, account string) error
+	// DeleteCutoff forgets a cutoff by its Key.
+	DeleteCutoff(ctx context.Context, pack, key string) error
 	// GetMeta and PutMeta keep small engine state (reader position, stall
 	// status, last summary hour) as JSON under a name.
 	GetMeta(ctx context.Context, name string, v any) (bool, error)
@@ -140,6 +177,7 @@ const (
 	KindUsage       = schema.KindUsage
 	KindUnpriced    = schema.KindUnpricedModel
 	KindDrift       = schema.KindDrift
+	KindCallerID    = schema.KindCallerIDAdded
 )
 
 // DetachedGrace is how long after attaching a cutoff the engine trusts it
@@ -177,6 +215,7 @@ func (e *Engine) Tick(ctx context.Context, runs []PackRun) error {
 	for _, run := range runs {
 		hits := map[string]Hit{}
 		active := map[string]bool{}
+		seen := seenCallers{}
 		for _, r := range records {
 			if !run.Pack.Wants(r) {
 				continue
@@ -188,6 +227,15 @@ func (e *Engine) Tick(ctx context.Context, runs []PackRun) error {
 					usageErr = err
 				}
 				active[u.Account] = true
+				if u.CallerKey != "" && run.CallersFor != nil {
+					if _, named := run.CallersFor(u.Account)[u.CallerKey]; named {
+						if err := e.Store.AddCallerUsage(ctx, run.Name, *u); err != nil {
+							errs = append(errs, err)
+							usageErr = err
+						}
+						seen.add(u.Account, u.CallerKey, u.CallerID)
+					}
+				}
 				if u.Unpriced {
 					if unpriced[run.Name] == nil {
 						unpriced[run.Name] = map[string]Usage{}
@@ -204,6 +252,9 @@ func (e *Engine) Tick(ctx context.Context, runs []PackRun) error {
 			}
 		}
 		if err := e.evaluate(ctx, run, now, active, hits); err != nil {
+			errs = append(errs, err)
+		}
+		if err := e.evaluateCallers(ctx, run, now, seen); err != nil {
 			errs = append(errs, err)
 		}
 		if err := e.lifts(ctx, run, now); err != nil {
@@ -286,30 +337,42 @@ func (e *Engine) evaluate(ctx context.Context, run PackRun, now time.Time, activ
 		if prev, ok := cut[acct]; ok && !prev.Attached && !enforce && prev.Rule == c.Rule && now.Sub(prev.At) < time.Hour {
 			continue // dry-run already reported this within the hour
 		}
-		c.ID = fmt.Sprintf("%s:%s:%s", run.Name, acct, now.Format("20060102T1504"))
-		c.Pack, c.Account, c.At, c.Attached = run.Name, acct, now, enforce
-		if enforce {
-			if err := e.Policies.Attach(ctx, run.PolicyID, acct); err != nil {
-				errs = append(errs, fmt.Errorf("cut off %s: %w", acct, err))
-				e.Alert(ctx, fmt.Sprintf("guardrail: could not cut off %s", acct), alerttext.WithError(fmt.Sprintf("The %s pack tried to cut off account %s (%s) and failed, so its AI access is not blocked. It tries again on the next run.", run.Name, acct, c.Detail), err))
-				continue
-			}
-		}
-		if err := e.Store.PutCutoff(ctx, *c); err != nil {
+		if err := e.cutAccount(ctx, run, acct, c, enforce, now, nil); err != nil {
 			errs = append(errs, err)
 		}
-		kind, verb := KindCutoff, "cut off"
-		if !enforce {
-			kind, verb = KindWouldCutoff, "would be cut off (dry-run)"
-		}
-		ev := map[string]any{"cutoff_id": c.ID, "pack": run.Name, "account": acct, "rule": c.Rule, "detail": c.Detail, "cap_usd": c.CapUSD}
-		for k, v := range run.Detail {
-			ev[k] = v
-		}
-		e.Emit(ctx, kind, c.ID, "account:"+acct, ev)
-		e.Alert(ctx, fmt.Sprintf("guardrail: %s %s", acct, verb), fmt.Sprintf("The %s pack: account %s %s. Rule %s: %s. Cutoff id %s; to lift it, add it to the config's lifts and approve.", run.Name, acct, verb, c.Rule, c.Detail, c.ID))
 	}
 	return errors.Join(errs...)
+}
+
+// cutAccount records an account cutoff (attaching the pack's policy in enforce
+// mode), emits its event with extra details added, and alerts.
+func (e *Engine) cutAccount(ctx context.Context, run PackRun, acct string, c *Cutoff, enforce bool, now time.Time, extra map[string]any) error {
+	c.ID = fmt.Sprintf("%s:%s:%s", run.Name, acct, now.Format("20060102T1504"))
+	c.Pack, c.Account, c.At, c.Attached = run.Name, acct, now, enforce
+	if enforce {
+		if err := e.Policies.Attach(ctx, run.PolicyID, acct); err != nil {
+			e.Alert(ctx, fmt.Sprintf("guardrail: could not cut off %s", acct), alerttext.WithError(fmt.Sprintf("The %s pack tried to cut off account %s (%s) and failed, so its AI access is not blocked. It tries again on the next run.", run.Name, acct, c.Detail), err))
+			return fmt.Errorf("cut off %s: %w", acct, err)
+		}
+	}
+	var err error
+	if perr := e.Store.PutCutoff(ctx, *c); perr != nil {
+		err = perr
+	}
+	kind, verb := KindCutoff, "cut off"
+	if !enforce {
+		kind, verb = KindWouldCutoff, "would be cut off (dry-run)"
+	}
+	ev := map[string]any{"cutoff_id": c.ID, "pack": run.Name, "account": acct, "rule": c.Rule, "detail": c.Detail, "cap_usd": c.CapUSD}
+	for k, v := range run.Detail {
+		ev[k] = v
+	}
+	for k, v := range extra {
+		ev[k] = v
+	}
+	e.Emit(ctx, kind, c.ID, "account:"+acct, ev)
+	e.Alert(ctx, fmt.Sprintf("guardrail: %s %s", acct, verb), fmt.Sprintf("The %s pack: account %s %s. Rule %s: %s. Cutoff id %s; to lift it, add it to the config's lifts and approve.", run.Name, acct, verb, c.Rule, c.Detail, c.ID))
+	return err
 }
 
 // lifts detaches cutoffs named in the config's lifts, or whose cap has since
@@ -348,7 +411,7 @@ func (e *Engine) lifts(ctx context.Context, run PackRun, now time.Time) error {
 			}
 		case !c.Attached && now.Sub(c.At) >= time.Hour:
 			// A dry-run record only dedupes reports; let it expire.
-			if err := e.Store.DeleteCutoff(ctx, run.Name, c.Account); err != nil {
+			if err := e.Store.DeleteCutoff(ctx, run.Name, c.Key()); err != nil {
 				errs = append(errs, err)
 			}
 			continue
@@ -362,7 +425,7 @@ func (e *Engine) lifts(ctx context.Context, run PackRun, now time.Time) error {
 				continue
 			}
 		}
-		if err := e.Store.DeleteCutoff(ctx, run.Name, c.Account); err != nil {
+		if err := e.Store.DeleteCutoff(ctx, run.Name, c.Key()); err != nil {
 			errs = append(errs, err)
 			continue
 		}

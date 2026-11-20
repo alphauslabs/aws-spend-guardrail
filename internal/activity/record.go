@@ -25,7 +25,11 @@ type Record struct {
 	Account       string // the account the call was made in
 	CallerARN     string
 	CallerType    string
-	ErrorCode     string
+	// PrincipalID is userIdentity.principalId: the caller's unique IAM id,
+	// AROA...:<session> for a role session and AIDA... for an IAM user
+	// (add-caller-caps D2).
+	PrincipalID string
+	ErrorCode   string
 	// ModelID is requestParameters.modelId, or for a record without request
 	// parameters (a streaming completion) the first resource ARN.
 	ModelID      string
@@ -57,8 +61,9 @@ type rawRecord struct {
 	RecipientAcc string `json:"recipientAccountId"`
 	ErrorCode    string `json:"errorCode"`
 	UserIdentity struct {
-		Type string `json:"type"`
-		ARN  string `json:"arn"`
+		Type        string `json:"type"`
+		ARN         string `json:"arn"`
+		PrincipalID string `json:"principalId"`
 	} `json:"userIdentity"`
 	RequestParameters struct {
 		ModelID string `json:"modelId"`
@@ -117,6 +122,7 @@ func ParseFile(gz []byte) ([]Record, error) {
 			Account:       r.RecipientAcc,
 			CallerARN:     r.UserIdentity.ARN,
 			CallerType:    r.UserIdentity.Type,
+			PrincipalID:   r.UserIdentity.PrincipalID,
 			ErrorCode:     r.ErrorCode,
 			ModelID:       r.RequestParameters.ModelID,
 			InputTokens:   r.AdditionalEventData.InputTokens,

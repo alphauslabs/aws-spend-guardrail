@@ -59,6 +59,20 @@ func (s *Store) AddUsage(_ context.Context, pack string, u activity.Usage) error
 	return nil
 }
 
+func (s *Store) AddCallerUsage(_ context.Context, pack string, u activity.Usage) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.FailUsage {
+		return errors.New("add usage: AccessDeniedException: not authorized to perform: dynamodb:UpdateItem")
+	}
+	t := u.Time.UTC()
+	a := activity.CallerTotalsKey(u.Account, u.CallerKey)
+	s.minutes[pack+"/"+a+"/"+t.Format("200601021504")] += u.USD
+	s.days[pack+"/"+a+"/"+t.Format("20060102")] += u.USD
+	s.months[pack+"/"+a+"/"+t.Format("200601")] += u.USD
+	return nil
+}
+
 func (s *Store) Totals(_ context.Context, pack, account string, now time.Time) (activity.Totals, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -95,21 +109,21 @@ func (s *Store) Cutoffs(_ context.Context, pack string) ([]activity.Cutoff, erro
 			out = append(out, c)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Account < out[j].Account })
+	sort.Slice(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
 	return out, nil
 }
 
 func (s *Store) PutCutoff(_ context.Context, c activity.Cutoff) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.cuts[c.Pack+"/"+c.Account] = c
+	s.cuts[c.Pack+"/"+c.Key()] = c
 	return nil
 }
 
-func (s *Store) DeleteCutoff(_ context.Context, pack, account string) error {
+func (s *Store) DeleteCutoff(_ context.Context, pack, key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.cuts, pack+"/"+account)
+	delete(s.cuts, pack+"/"+key)
 	return nil
 }
 
@@ -275,6 +289,14 @@ func TrailFile(records ...map[string]any) []byte {
 }
 
 // BedrockCall is a CloudTrail record of a non-streaming Bedrock call.
+// WithPrincipal sets a trail record's userIdentity.principalId, the caller's
+// unique IAM id (add-caller-caps).
+func WithPrincipal(rec map[string]any, id string) map[string]any {
+	ui := rec["userIdentity"].(map[string]any)
+	ui["principalId"] = id
+	return rec
+}
+
 func BedrockCall(account, region, model, caller string, t time.Time, in, out int64, bearer bool) map[string]any {
 	add := map[string]any{"inferenceRegion": region, "inputTokens": in, "outputTokens": out}
 	if bearer {

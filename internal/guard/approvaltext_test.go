@@ -186,3 +186,22 @@ func TestApprovalNamesAnAIScopeRemovalButNotTheReason(t *testing.T) {
 		t.Errorf("summary:\n%s", req.Summary)
 	}
 }
+
+// A caller cap raise names the caller, the account with its name, and both caps
+// (add-caller-caps D7).
+func TestApprovalNamesACallerCapRaise(t *testing.T) {
+	h := newHarness(t)
+	h.g.Names = testNames
+	acct := config.Target{Kind: "account", ID: "111122223333"}
+	changes := []config.Change{{Target: acct, Field: config.FieldAICaller + ".daily_usd", Caller: "role/app-chatbot", From: "20.00", To: "40.00", Direction: config.Loosening}}
+	req, err := h.g.approvalRequest(context.Background(), 25, "busy week", changes, &config.Resolved{}, &config.Resolved{}, h.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(req.Summary, "- Raise the daily AI spend cap of role app-chatbot on account 111122223333 (client-a) from 20.00 USD to 40.00 USD.") {
+		t.Errorf("summary:\n%s", req.Summary)
+	}
+	if req.Title != "Loosen the AI guard for payer 123456789012 (config version 25)" {
+		t.Errorf("title = %q", req.Title)
+	}
+}

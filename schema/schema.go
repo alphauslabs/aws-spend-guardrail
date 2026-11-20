@@ -77,6 +77,10 @@ const (
 	// KindPriceOverrideLow: a config ai.prices entry is below the model's
 	// release and shared price (add-price-override-check).
 	KindPriceOverrideLow = "price_override_low"
+	// KindCallerIDAdded: a cut-off caller called with a unique IAM id its
+	// cutoff didn't hold (a role created again), and the id was added to the
+	// cutoff (add-caller-caps D4).
+	KindCallerIDAdded = "caller_id_added"
 )
 
 // ValidateMSPID checks that an MSP id can form dataset ids under Jennah's id

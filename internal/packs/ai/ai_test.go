@@ -428,3 +428,28 @@ func TestKnownPrice(t *testing.T) {
 		t.Errorf("pricing changed: %+v", v)
 	}
 }
+
+// CallerOf names callers as caller caps do (add-caller-caps D2).
+func TestCallerOf(t *testing.T) {
+	for _, c := range []struct{ arn, principal, key, id string }{
+		{"arn:aws:sts::111122223333:assumed-role/app-chatbot/i-0abc", "AROAEXAMPLEROLEID1234:i-0abc", "role/app-chatbot", "AROAEXAMPLEROLEID1234"},
+		{"arn:aws:sts::111122223333:assumed-role/AWSReservedSSO_Dev_0123abcd/alice@example.com", "AROAEXAMPLEROLEID5678:alice@example.com", "role/AWSReservedSSO_Dev_0123abcd", "AROAEXAMPLEROLEID5678"},
+		{"arn:aws:iam::111122223333:user/ci/deploy", "AIDAEXAMPLEUSERID1234", "user/deploy", "AIDAEXAMPLEUSERID1234"},
+		{"arn:aws:iam::111122223333:user/BedrockAPIKey_ab12", "AIDAEXAMPLEUSERID5678", "user/BedrockAPIKey_ab12", "AIDAEXAMPLEUSERID5678"},
+		{"arn:aws:sts::111122223333:assumed-role/app/x", "", "role/app", ""},
+		{"arn:aws:sts::111122223333:assumed-role/app/x", "AROA*:x", "role/app", ""},
+		{"arn:aws:iam::111122223333:user/u", "AROAEXAMPLEROLEID1234", "user/u", ""},
+		{"arn:aws:iam::111122223333:root", "111122223333", "", ""},
+		{"", "AWSService", "", ""},
+		{"arn:aws:sts::111122223333:federated-user/bob", "111122223333:bob", "", ""},
+	} {
+		key, id := CallerOf(c.arn, c.principal)
+		if key != c.key || id != c.id {
+			t.Errorf("%s %s: got %q %q, want %q %q", c.arn, c.principal, key, id, c.key, c.id)
+		}
+	}
+	if !callerMatches("arn:aws:sts::111122223333:assumed-role/app/x", []string{"arn:aws:iam::111122223333:role/app"}) ||
+		callerMatches("arn:aws:sts::111122223333:assumed-role/app/x", []string{"arn:aws:iam::111122223333:role/other"}) {
+		t.Error("callerMatches")
+	}
+}

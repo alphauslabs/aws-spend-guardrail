@@ -10,14 +10,17 @@ import (
 // AI change fields. An AI change has an empty Target unless it is about one
 // AI scope.
 const (
-	FieldAIScope     = "ai.scope"
-	FieldAIModels    = "ai.models"
-	FieldAIRegions   = "ai.regions"
-	FieldAIAPIKey    = "ai.api_key_callers"
-	FieldAIPrice     = "ai.prices"
-	FieldAILift      = "ai.lifts"
-	FieldAIUnknown   = "ai.unknown_models"
-	FieldAIBlocked   = "ai.blocked"
+	FieldAIScope   = "ai.scope"
+	FieldAIModels  = "ai.models"
+	FieldAIRegions = "ai.regions"
+	FieldAIAPIKey  = "ai.api_key_callers"
+	FieldAIPrice   = "ai.prices"
+	FieldAILift    = "ai.lifts"
+	FieldAIUnknown = "ai.unknown_models"
+	FieldAIBlocked = "ai.blocked"
+	// FieldAICaller is a caller entry added or removed; a caller's caps change
+	// under FieldAICaller + ".hourly_usd" and so on (add-caller-caps D7).
+	FieldAICaller    = "ai.caller"
 	allowlistAnyText = "any"
 )
 
@@ -66,6 +69,7 @@ func aiChanges(applied, desired *ResolvedAI) []Change {
 				add(ds.Target, FieldAIBlocked, k, "", Loosening)
 			}
 		}
+		out = append(out, callerChanges(ds.Target, as.Callers, ds.Callers)...)
 	}
 	for _, as := range a.Scopes {
 		if _, ok := d.Scope(as.Target); !ok {
@@ -127,6 +131,67 @@ func aiChanges(applied, desired *ResolvedAI) []Change {
 			add(Target{}, FieldAILift, l, "", Notice)
 		}
 	}
+	return out
+}
+
+// callerChanges classifies a scope's caller entries (add-caller-caps D7): a new
+// entry, or a new or lower cap, tightens; a removed entry, or a removed or
+// higher cap, loosens.
+func callerChanges(t Target, applied, desired []ResolvedAICaller) []Change {
+	var out []Change
+	byKey := map[string]ResolvedAICaller{}
+	for _, c := range applied {
+		byKey[c.Key] = c
+	}
+	inDesired := map[string]bool{}
+	for _, d := range desired {
+		inDesired[d.Key] = true
+		a, ok := byKey[d.Key]
+		if !ok {
+			out = append(out, Change{Target: t, Field: FieldAICaller, Caller: d.Key, To: "present", Direction: Tightening})
+			continue
+		}
+		for _, w := range []struct {
+			name     string
+			old, new float64
+		}{{"hourly_usd", a.HourlyUSD, d.HourlyUSD}, {"daily_usd", a.DailyUSD, d.DailyUSD}, {"monthly_usd", a.MonthlyUSD, d.MonthlyUSD}} {
+			if w.old != w.new {
+				out = append(out, Change{Target: t, Field: FieldAICaller + "." + w.name, Caller: d.Key, From: capText(w.old), To: capText(w.new),
+					Direction: dirLower(w.old == 0 || (w.new != 0 && w.new < w.old))})
+			}
+		}
+	}
+	for _, a := range applied {
+		if !inDesired[a.Key] {
+			out = append(out, Change{Target: t, Field: FieldAICaller, Caller: a.Key, From: "present", Direction: Loosening})
+		}
+	}
+	return out
+}
+
+// stricterCallers keeps, per caller, the lower of each cap; a removed entry
+// stays until its removal is approved.
+func stricterCallers(applied, desired []ResolvedAICaller) []ResolvedAICaller {
+	byKey := map[string]ResolvedAICaller{}
+	for _, c := range applied {
+		byKey[c.Key] = c
+	}
+	for _, d := range desired {
+		a, ok := byKey[d.Key]
+		if !ok {
+			byKey[d.Key] = d
+			continue
+		}
+		byKey[d.Key] = ResolvedAICaller{Key: d.Key, HourlyUSD: tighterCap(a.HourlyUSD, d.HourlyUSD), DailyUSD: tighterCap(a.DailyUSD, d.DailyUSD), MonthlyUSD: tighterCap(a.MonthlyUSD, d.MonthlyUSD)}
+	}
+	if len(byKey) == 0 {
+		return nil
+	}
+	out := make([]ResolvedAICaller, 0, len(byKey))
+	for _, c := range byKey {
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
 	return out
 }
 
@@ -192,6 +257,7 @@ func stricterAI(applied, desired *ResolvedAI) *ResolvedAI {
 			m.Mode = ModeEnforce
 		}
 		m.Blocked = unionSorted(as.Blocked, ds.Blocked) // allowing waits for approval
+		m.Callers = stricterCallers(as.Callers, ds.Callers)
 		out.Scopes = append(out.Scopes, m)
 	}
 	for _, as := range a.Scopes {

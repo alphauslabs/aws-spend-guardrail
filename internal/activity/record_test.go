@@ -66,3 +66,24 @@ func TestRecordWithoutCategoryIsManagement(t *testing.T) {
 		t.Fatalf("records %+v", recs)
 	}
 }
+
+// The caller's unique IAM id is kept for caller cutoffs (add-caller-caps D2).
+func TestParseKeepsPrincipalID(t *testing.T) {
+	recs, err := activity.ParseFile(dataEventsFile(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recs[0].PrincipalID != "AROAEXAMPLEROLEID0000:app" {
+		t.Errorf("role session: %q", recs[0].PrincipalID)
+	}
+	now := time.Now()
+	user := activitytest.WithPrincipal(activitytest.BedrockCall(acct1, "us-east-1", "m", "arn:aws:iam::"+acct1+":user/BedrockAPIKey_ab12", now, 1, 1, true), "AIDAEXAMPLEUSERID5678")
+	none := activitytest.BedrockCall(acct1, "us-east-1", "m", "arn:aws:sts::"+acct1+":assumed-role/app/x", now, 1, 1, false)
+	recs, err = activity.ParseFile(activitytest.TrailFile(user, none))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recs[0].PrincipalID != "AIDAEXAMPLEUSERID5678" || recs[1].PrincipalID != "" {
+		t.Errorf("records %+v", recs)
+	}
+}

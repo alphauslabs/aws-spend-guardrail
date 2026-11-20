@@ -63,7 +63,35 @@ var (
 	geoPrefix     = regexp.MustCompile(`^(us|eu|apac|ap|jp|au|ca|global|us-gov)\.`)
 	ctxSuffix     = regexp.MustCompile(`:[0-9]+k$`)
 	assumedArn    = regexp.MustCompile(`^arn:(aws[a-z-]*):sts::([0-9]{12}):assumed-role/([^/]+)/`)
+	userArn       = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:user/(?:[^/]+/)*([^/]+)$`)
+	// Unique ids go into the caller cutoff policies, so only the shapes IAM
+	// gives roles and users are taken: nothing that could widen a pattern.
+	roleIDRe = regexp.MustCompile(`^AROA[A-Z0-9]{12,32}$`)
+	userIDRe = regexp.MustCompile(`^AIDA[A-Z0-9]{12,32}$`)
 )
+
+// CallerOf names a call's caller as caller caps do (add-caller-caps D2): key is
+// role/<name> for an assumed-role session and user/<name> for an IAM user (its
+// path dropped), and empty for anyone else (root, an AWS service, a federated
+// user). uniqueID is the role's or user's unique IAM id from the record's
+// principalId, or empty when the record has none that fits.
+func CallerOf(arn, principalID string) (key, uniqueID string) {
+	if m := assumedArn.FindStringSubmatch(arn); m != nil {
+		id, _, _ := strings.Cut(principalID, ":")
+		if !roleIDRe.MatchString(id) {
+			id = ""
+		}
+		return config.CallerRole + "/" + m[3], id
+	}
+	if m := userArn.FindStringSubmatch(arn); m != nil {
+		id := principalID
+		if !userIDRe.MatchString(id) {
+			id = ""
+		}
+		return config.CallerUser + "/" + m[1], id
+	}
+	return "", ""
+}
 
 // ModelKey reduces a model id, inference profile id, or ARN to the model id
 // the price table uses. An application inference profile ARN can't be
@@ -83,8 +111,9 @@ func ModelKey(id string) string {
 // users or roles; an assumed-role session matches its role.
 func callerMatches(caller string, allowed []string) bool {
 	role := caller
-	if m := assumedArn.FindStringSubmatch(caller); m != nil {
-		role = fmt.Sprintf("arn:%s:iam::%s:role/%s", m[1], m[2], m[3])
+	if key, _ := CallerOf(caller, ""); strings.HasPrefix(key, config.CallerRole+"/") {
+		m := assumedArn.FindStringSubmatch(caller)
+		role = fmt.Sprintf("arn:%s:iam::%s:%s", m[1], m[2], key)
 	}
 	for _, a := range allowed {
 		if a == caller || a == role {
@@ -390,7 +419,9 @@ func (p *Pack) Evaluate(r activity.Record) (*activity.Usage, *activity.Hit) {
 		price, unpriced = p.unknown, true
 	}
 	usd := float64(r.InputTokens)/1000*price.InputPer1K + float64(r.OutputTokens)/1000*price.OutputPer1K
+	callerKey, callerID := CallerOf(r.CallerARN, r.PrincipalID)
 	return &activity.Usage{Account: r.Account, Time: r.EventTime, Model: key, Caller: r.CallerARN, Region: r.Region,
+		CallerKey: callerKey, CallerID: callerID,
 		Calls: 1, In: r.InputTokens, Out: r.OutputTokens, USD: usd, Unpriced: unpriced}, nil
 }
 

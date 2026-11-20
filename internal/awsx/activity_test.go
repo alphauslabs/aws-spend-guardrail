@@ -135,6 +135,55 @@ func TestActivityStoreCutoffsAndMeta(t *testing.T) {
 	}
 }
 
+// A named caller's totals sit beside its account's, and a caller cutoff beside
+// an account cutoff in the same account (add-caller-caps D3, D4).
+func TestActivityStoreCallers(t *testing.T) {
+	ctx := context.Background()
+	db := newFakeDDB()
+	s := &ActivityStore{API: db, Table: "t"}
+	at := time.Date(2026, 11, 20, 9, 30, 0, 0, time.UTC)
+	u := activity.Usage{Account: "111122223333", Time: at, Model: "m1", Calls: 1, USD: 2, CallerKey: "role/app-chatbot", CallerID: "AROAEXAMPLEROLEID1234"}
+	if err := s.AddUsage(ctx, "ai", u); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddCallerUsage(ctx, "ai", u); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := db.items["usage#ai#111122223333#role/app-chatbot|d#20261120"]; !ok {
+		t.Fatal("caller day counter missing")
+	}
+	ct, err := s.Totals(ctx, "ai", activity.CallerTotalsKey("111122223333", "role/app-chatbot"), at)
+	if err != nil || ct.Hour != 2 || ct.Day != 2 || ct.Month != 2 {
+		t.Fatalf("caller totals %+v %v", ct, err)
+	}
+	if other, _ := s.Totals(ctx, "ai", activity.CallerTotalsKey("111122223333", "role/other"), at); other.Day != 0 {
+		t.Fatalf("other caller %+v", other)
+	}
+
+	acct := activity.Cutoff{ID: "ai:111122223333:20261120T0930", Pack: "ai-caller", Account: "111122223333", Rule: "daily_cap", Attached: true}
+	caller := activity.Cutoff{ID: "ai:111122223333:20261120T0930:role/app-chatbot", Pack: "ai-caller", Account: "111122223333", Caller: "role/app-chatbot",
+		UniqueIDs: []string{"AROAEXAMPLEROLEID1234"}, Policy: 2, Rule: "daily_cap", CapUSD: 1, Attached: true}
+	for _, c := range []activity.Cutoff{acct, caller} {
+		if err := s.PutCutoff(ctx, c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cuts, _ := s.Cutoffs(ctx, "ai-caller")
+	var got *activity.Cutoff
+	for i := range cuts {
+		if cuts[i].Caller != "" {
+			got = &cuts[i]
+		}
+	}
+	if len(cuts) != 2 || got == nil || got.ID != caller.ID || got.Policy != 2 || len(got.UniqueIDs) != 1 || got.UniqueIDs[0] != "AROAEXAMPLEROLEID1234" {
+		t.Fatalf("cutoffs %+v", cuts)
+	}
+	_ = s.DeleteCutoff(ctx, "ai-caller", caller.Key())
+	if cuts, _ := s.Cutoffs(ctx, "ai-caller"); len(cuts) != 1 || cuts[0].Caller != "" {
+		t.Fatalf("after delete %+v", cuts)
+	}
+}
+
 type fakeS3 struct {
 	pages [][]string
 	dirs  []string

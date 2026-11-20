@@ -67,8 +67,8 @@
           }
         },
         "lifts": {
-          "description": "Cutoff ids to lift. Adding one is a loosening and needs approval.",
-          "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^ai:[0-9]{12}:[0-9]{8}T[0-9]{4}$" }
+          "description": "Cutoff ids to lift, an account cutoff like ai:111122223333:20261111T0930 or a caller cutoff like ai:111122223333:20261111T0930:role/app-chatbot. Adding one is a loosening and needs approval.",
+          "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^ai:[0-9]{12}:[0-9]{8}T[0-9]{4}(:(role|user)/[A-Za-z0-9+=,.@_-]{1,64})?$" }
         },
         "unknown_models": {
           "description": "How a call to a model with no price is treated: cutoff (the default) trips the unknown_model rule; count counts it against the account's caps at the highest known price. Moving to count is a loosening and needs approval.",
@@ -107,7 +107,32 @@
         "daily_usd": { "$ref": "#/$defs/ai_caps/properties/daily_usd" },
         "monthly_usd": { "$ref": "#/$defs/ai_caps/properties/monthly_usd" },
         "mode": { "$ref": "#/$defs/settings/properties/mode" },
-        "blocked": { "$ref": "#/$defs/ai_caps/properties/blocked" }
+        "blocked": { "$ref": "#/$defs/ai_caps/properties/blocked" },
+        "callers": {
+          "description": "Roles and IAM users with their own caps, each counted and cut off separately in every account the scope covers. Mantle usage doesn't count toward them. Adding a caller or lowering its cap applies at once; raising or removing one is a loosening and needs approval.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ai_caller" }
+        }
+      }
+    },
+    "ai_caller": {
+      "type": "object",
+      "additionalProperties": false,
+      "oneOf": [
+        { "required": ["role"], "not": { "required": ["user"] } },
+        { "required": ["user"], "not": { "required": ["role"] } }
+      ],
+      "anyOf": [
+        { "required": ["hourly_usd"] },
+        { "required": ["daily_usd"] },
+        { "required": ["monthly_usd"] }
+      ],
+      "properties": {
+        "role": { "description": "An IAM role's name (not its ARN). Every session of the role counts toward it.", "type": "string", "pattern": "^[A-Za-z0-9+=,.@_-]{1,64}$" },
+        "user": { "description": "An IAM user's name (not its ARN), such as the BedrockAPIKey_ user behind a long-term Bedrock API key.", "type": "string", "pattern": "^[A-Za-z0-9+=,.@_-]{1,64}$" },
+        "hourly_usd": { "description": "Cap on the caller's estimated AI spend in one account over the last hour, in USD. Not above the scope's.", "type": "number", "minimum": 0 },
+        "daily_usd": { "description": "Cap on the caller's estimated AI spend in one account in the current UTC day, in USD. Not above the scope's.", "type": "number", "minimum": 0 },
+        "monthly_usd": { "description": "Cap on the caller's estimated AI spend in one account in the current calendar month, in USD. Not above the scope's.", "type": "number", "minimum": 0 }
       }
     },
     "account_id": {

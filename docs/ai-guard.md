@@ -43,6 +43,31 @@ Set in the config's `ai` section ([config](config.md#ai)):
   - a change to Bedrock's model invocation logging settings.
 - **Mode.** Each scope has `dry-run` or `enforce`; `ai.defaults.mode` applies to accounts no scope covers. In dry-run, the guard records and alerts what it would have cut off, at most once an hour per account and rule, and attaches nothing. Start in dry-run.
 
+## Caps per caller
+
+A scope can also cap single roles and IAM users, so one busy or compromised workload is cut off without cutting off the rest of its account:
+
+```json
+"ai": {
+  "scopes": [
+    { "account_id": "111122223333", "daily_usd": 200, "mode": "enforce",
+      "callers": [
+        { "role": "app-chatbot", "daily_usd": 50 },
+        { "user": "BedrockAPIKey_ab12", "monthly_usd": 100 }
+      ] }
+  ]
+}
+```
+
+- **Who a caller is.** Name a role or user by its name, not its ARN; a name is unique in its account, whatever its path. Every session of a role counts toward the role, including calls made with a short-term Bedrock API key the session created. A long-term Bedrock API key belongs to its own IAM user (`BedrockAPIKey_...`), so naming that user caps the key. A role from IAM Identity Center (`AWSReservedSSO_<permission set>_<id>`) is shared by everyone given that permission set in the account, so its cap is theirs together.
+- **One budget per account.** In an OU scope, a caller entry gives the caller a separate budget in each member account; spend in one account doesn't count toward another.
+- **Caps.** Each entry sets at least one of `hourly_usd`, `daily_usd`, and `monthly_usd`, none above the scope's cap for the same window. A caller takes its scope's `mode` and no caps from `defaults`. Its calls also count toward the account's caps, which stay the backstop.
+- **When counting starts.** The guard keeps totals only for callers a scope names, starting when the entry applies: spend from before then doesn't count toward the caller.
+- **Mantle calls don't count.** Mantle usage comes from metrics that carry only the account and model, so it counts toward the account's caps and never a caller's (see [Mantle calls](#mantle-calls)). Set an account cap whenever you set caller caps.
+- **The management account.** Service control policies don't apply to the payer (management) account, so a caller there is counted and reported but never cut off, as with account cutoffs.
+
+Adding a caller or lowering its cap applies at once. Raising or removing a caller cap, or removing a caller, is a loosening and needs approval; the approval names the caller and the account.
+
 ## Models with no price
 
 A model has no price when neither the release's table, the enterprise's shared prices, nor the config's `ai.prices` lists it: a model released this week, or one the Price List names in a way the builder can't match. `ai.unknown_models` sets what happens when an account calls one:

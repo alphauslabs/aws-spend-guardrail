@@ -85,6 +85,14 @@ func (c Change) Sentence() string {
 			return fmt.Sprintf("Block %s on %s.", blockedText(c.To), t)
 		}
 		return fmt.Sprintf("Allow %s on %s; the guard can't count that use, so it isn't counted toward the AI caps.", blockedText(c.From), t)
+	case FieldAICaller:
+		who := callerRef(c.Caller) + " on " + t
+		if c.To != "" {
+			return fmt.Sprintf("Cap %s separately from the rest of the account.", who)
+		}
+		return fmt.Sprintf("Stop capping %s separately; its calls still count toward the account's AI caps.", who)
+	case FieldAICaller + ".hourly_usd", FieldAICaller + ".daily_usd", FieldAICaller + ".monthly_usd":
+		return aiCapSentence(strings.TrimSuffix(strings.TrimPrefix(c.Field, FieldAICaller+"."), "_usd"), callerRef(c.Caller)+" on "+t, c.From, c.To)
 	case FieldAILift:
 		if c.To != "" {
 			return fmt.Sprintf("Lift the AI cutoff %s.", c.To)
@@ -116,6 +124,11 @@ func targetRef(t Target) string {
 		return ""
 	}
 	return t.String()
+}
+
+// callerRef names a caller key in a sentence: "role app-chatbot".
+func callerRef(key string) string {
+	return strings.Replace(key, "/", " ", 1)
 }
 
 func raiseOrLower(from, to string) string {

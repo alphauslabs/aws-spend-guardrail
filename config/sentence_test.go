@@ -29,8 +29,9 @@ func TestEveryChangeKindHasASentence(t *testing.T) {
 		ExcludedAccounts: []string{"999988887777"},
 		AlertEmails:      []string{"old@example.com"},
 		AI: &ResolvedAI{
-			Mode:          ModeEnforce,
-			Scopes:        []ResolvedAIScope{{Target: sAcct, HourlyUSD: 5, DailyUSD: 0, MonthlyUSD: 100, Mode: ModeEnforce}, {Target: sGone, HourlyUSD: 1, Mode: ModeDryRun}},
+			Mode: ModeEnforce,
+			Scopes: []ResolvedAIScope{{Target: sAcct, HourlyUSD: 5, DailyUSD: 0, MonthlyUSD: 100, Mode: ModeEnforce,
+				Callers: []ResolvedAICaller{{Key: "role/app", DailyUSD: 20, MonthlyUSD: 50}, {Key: "user/gone", HourlyUSD: 1}}}, {Target: sGone, HourlyUSD: 1, Mode: ModeDryRun}},
 			Models:        []string{"anthropic.claude-sonnet-5-5", "anthropic.claude-opus-5-5"},
 			Regions:       nil,
 			APIKeyCallers: []string{"arn:aws:iam::111122223333:user/old"},
@@ -47,8 +48,9 @@ func TestEveryChangeKindHasASentence(t *testing.T) {
 		ExcludedAccounts: []string{"777766665555"},
 		AlertEmails:      []string{"new@example.com"},
 		AI: &ResolvedAI{
-			Mode:          ModeDryRun,
-			Scopes:        []ResolvedAIScope{{Target: sAcct, HourlyUSD: 10, DailyUSD: 20, MonthlyUSD: 0, Mode: ModeDryRun}, {Target: sOU, HourlyUSD: 2, Mode: ModeEnforce}},
+			Mode: ModeDryRun,
+			Scopes: []ResolvedAIScope{{Target: sAcct, HourlyUSD: 10, DailyUSD: 20, MonthlyUSD: 0, Mode: ModeDryRun,
+				Callers: []ResolvedAICaller{{Key: "role/app", HourlyUSD: 2, DailyUSD: 40}, {Key: "role/new", MonthlyUSD: 50}}}, {Target: sOU, HourlyUSD: 2, Mode: ModeEnforce}},
 			Models:        []string{"anthropic.claude-sonnet-5-5"},
 			Regions:       []string{"us-east-1"},
 			APIKeyCallers: []string{"arn:aws:iam::111122223333:user/new"},
@@ -78,7 +80,7 @@ func TestEveryChangeKindHasASentence(t *testing.T) {
 	}
 	for _, f := range []string{"scope", "ceiling_usd", "threshold_pct", "mode", "freeze_style", "month_end", "period", "excluded",
 		FieldAlertEmail, FieldAIScope, "ai.hourly_usd", "ai.daily_usd", "ai.monthly_usd", "ai.mode", FieldAIModels, FieldAIRegions,
-		FieldAIAPIKey, FieldAIPrice, FieldAILift} {
+		FieldAIAPIKey, FieldAIPrice, FieldAILift, FieldAICaller, FieldAICaller + ".hourly_usd", FieldAICaller + ".daily_usd", FieldAICaller + ".monthly_usd"} {
 		if !fields[f] {
 			t.Errorf("no change of kind %s was produced, so its sentence isn't tested", f)
 		}
@@ -97,6 +99,12 @@ func TestSentenceWording(t *testing.T) {
 			"Raise the freeze threshold of account 111122223333 from 90% to 100% of its ceiling."},
 		{Change{Target: sAcct, Field: "ai.daily_usd", From: "none", To: "20.00", Direction: Tightening},
 			"Set a daily AI spend cap of 20.00 USD on account 111122223333."},
+		{Change{Target: sAcct, Field: FieldAICaller + ".daily_usd", Caller: "role/app-chatbot", From: "20.00", To: "40.00", Direction: Loosening},
+			"Raise the daily AI spend cap of role app-chatbot on account 111122223333 from 20.00 USD to 40.00 USD."},
+		{Change{Target: sOU, Field: FieldAICaller, Caller: "user/BedrockAPIKey_ab12", From: "present", Direction: Loosening},
+			"Stop capping user BedrockAPIKey_ab12 on OU ou-ab12-cdef3456 separately; its calls still count toward the account's AI caps."},
+		{Change{Target: sAcct, Field: FieldAICaller, Caller: "role/app-chatbot", To: "present", Direction: Tightening},
+			"Cap role app-chatbot on account 111122223333 separately from the rest of the account."},
 		{Change{Field: FieldAIModels, From: "[a b]", To: allowlistAnyText, Direction: Loosening},
 			"Allow any model, where only a, b were allowed."},
 		{Change{Field: FieldAIPrice, From: "m.x in 0.003/out 0.015 per 1k", To: "m.x in 0.001/out 0.005 per 1k", Direction: Loosening},
