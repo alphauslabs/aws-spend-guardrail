@@ -4,6 +4,17 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+## [v0.2.20] - 2026-11-30
+
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 8).
+
+### Fixed
+- A frozen scope whose ceiling was raised but is still below its spend no longer reads Cost Explorer on every run. The guard read it every 5 minutes until the freeze lifted or the period ended, about 2.90 USD a day per such scope at 0.01 USD a read. It now skips the read while the budget's own figure shows spend at or over the new threshold, and otherwise reads at most about once an hour. A lift is decided the same way, and can come up to an hour later than before.
+
+### Security-relevant
+None.
+
 ## [v0.2.19] - 2026-11-30
 
 ### Upgrade
