@@ -15,7 +15,7 @@
 
 ## 4. Integration
 
-- [ ] 4.1 In the e2e organization, generate a link, open it in the console signed in to the payer account, and create the stack; then open the same link signed in to another account and confirm it is refused
+- [x] 4.1 In the e2e organization, generate a link, open it in the console signed in to the payer account, and check the form (2026-11-30: template loaded and every parameter filled as generated; cancelled, since guardrail-e2e already runs this template); then open the same link signed in to another account and confirm it is refused (member account 730335604511: the console refused at the template with "S3 error: Access Denied", as the payer's bucket is private; the `RightAccount` rule's own refusal was checked in 1.1)
 
 ## Workflow follow-up
 
