@@ -91,7 +91,7 @@ An approval alone doesn't guard against a fast mistake: a careless click, or an 
 
 - Two freeze SCPs, unattached: style A (deny cost-creating actions) and style B (deny all but reads and cost-reducing actions of common services, and support, billing, and security tooling; unlisted services are blocked entirely).
 - The role AWS Budgets assumes to attach them.
-- The guard function, run every 5 minutes and daily, and on budget notifications. Its role can read Cost Explorer (`ce:GetCostAndUsage`) and attach or detach the two freeze policies, so it can freeze a scope whose budget AWS hasn't recalculated yet and lift a freeze.
+- The guard function, run every 5 minutes and daily, and on budget notifications, with an alarm that alerts on the alert topic when its runs keep failing. Its role can read Cost Explorer (`ce:GetCostAndUsage`) and attach or detach the two freeze policies, so it can freeze a scope whose budget AWS hasn't recalculated yet and lift a freeze.
 - A DynamoDB table for the guard's state, an SQS outbox for events (with a dead-letter queue and an alarm), an outbox function that writes the queued events to Jennah (`guardrail-<MSPId>-outbox`, from the same package, with a role that can only read the queue and the two key secrets), and an SNS alert topic.
 - A delete-time step that lifts every freeze the guard recorded and removes the budgets it owns.
 - With `ReactToAccountEvents=true`, an EventBridge rule that runs the coverage check when accounts change.

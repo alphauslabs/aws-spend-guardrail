@@ -694,6 +694,25 @@ Resources:
       TreatMissingData: notBreaching
       AlarmActions: [!Ref AlertTopic]
 
+  # A run that keeps failing errors three times (Lambda retries it twice); a
+  # throttle the retry clears errors once and doesn't alarm.
+  GuardErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: !Sub The aws-spend-guardrail guard keeps failing, so budgets, freezes, or config may not be up to date. The errors are in /aws/lambda/guardrail-${MSPId}.
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions:
+        - { Name: FunctionName, Value: !Ref GuardFunction }
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      Threshold: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AlertTopic]
+      OKActions: [!Ref AlertTopic]
+
   GuardLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:

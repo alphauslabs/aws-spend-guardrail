@@ -29,6 +29,7 @@ import (
 	"github.com/aws/aws-lambda-go/events"
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/service/budgets"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
@@ -73,6 +74,15 @@ func secret(ctx context.Context, sm *secretsmanager.Client, arn string) string {
 		log.Fatalf("read secret %s: %v", arn, err)
 	}
 	return strings.TrimSpace(aws.ToString(out.SecretString))
+}
+
+// budgetsRetryer retries Budgets calls adaptively, up to 10 attempts. Each run
+// reads every guard budget's action, tags, and notification, and Budgets
+// throttles those reads; the SDK's default 3 attempts failed a run in e2e.
+func budgetsRetryer() aws.Retryer {
+	return retry.NewAdaptiveMode(func(o *retry.AdaptiveModeOptions) {
+		o.StandardOptions = append(o.StandardOptions, func(so *retry.StandardOptions) { so.MaxAttempts = 10 })
+	})
 }
 
 // outboxOnly reports whether this function only writes queued events.
@@ -146,7 +156,7 @@ func setup(ctx context.Context) *app {
 			Names:  names,
 			State:  &awsx.State{API: dynamodb.NewFromConfig(cfg), Table: env("STATE_TABLE")},
 			Budgets: &awsx.Budgets{
-				API:              budgets.NewFromConfig(cfg),
+				API:              budgets.NewFromConfig(cfg, func(o *budgets.Options) { o.Retryer = budgetsRetryer() }),
 				Org:              orgs,
 				AccountID:        payer,
 				ExecutionRoleARN: env("BUDGETS_EXECUTION_ROLE_ARN"),

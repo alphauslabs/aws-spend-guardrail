@@ -194,6 +194,14 @@ jnh datasets query guardrail.msp_a.123456789012.inbox --table events \
 
 Older heartbeats stay for 400 days, so they also answer what the state was at a given time.
 
+## When the guard keeps failing
+
+A failed run is retried twice by Lambda, and the next scheduled run tries again, so a passing error such as an AWS throttle needs nothing. When the guard errors 3 times or more within 15 minutes, its alarm (`GuardErrorAlarm`) alerts on the alert topic, and again when it recovers. Until then budgets, freezes, and config may not be up to date. The errors are logged in `/aws/lambda/guardrail-<MSPId>`, for example:
+
+```
+aws logs tail /aws/lambda/guardrail-msp_a --since 1h --filter-pattern errorMessage
+```
+
 ## When events arrive late
 
 The guard queues each event in the payer account, and the outbox function (`guardrail-<MSPId>-outbox`) writes it to the inbox, normally within a minute; the guard's own work never waits on Jennah. While Jennah is unreachable, events stay queued, keep their original time, and are retried every 5 minutes for about 3.5 days, then move to the dead-letter queue, whose alarm alerts on the alert topic. Each failed write is logged in `/aws/lambda/guardrail-<MSPId>-outbox` with the event's id and kind and the error, for example:

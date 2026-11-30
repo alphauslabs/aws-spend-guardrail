@@ -4,6 +4,18 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+### Upgrade
+1. Update the stack's template and package, as in [upgrading](docs/upgrade.md). The template adds an alarm; its revision stays 8.
+
+### Added
+- An alarm on the guard function (`GuardErrorAlarm`) alerts on the alert topic when the guard errors 3 times or more within 15 minutes, and again when it recovers. A run that keeps failing went unnoticed until the next day's heartbeat before.
+
+### Changed
+- The guard retries throttled Budgets calls adaptively, up to 10 attempts instead of 3. A throttled budget read no longer fails the run's budget reconcile.
+
+### Security-relevant
+None.
+
 ## [v0.2.18] - 2026-11-24
 
 ### Upgrade
