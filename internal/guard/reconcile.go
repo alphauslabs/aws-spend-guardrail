@@ -96,6 +96,7 @@ func (g *Guard) Reconcile(ctx context.Context, eff *config.Resolved) error {
 			continue
 		}
 		g.startSpendWatch(ctx, w.Name)
+		_ = g.State.ClearReported(ctx, reportedLiftCheck, w.Name) // a raise is checked at once
 		if ok && e.ActionExecuted && isFrozen[w.Target] {
 			reset = append(reset, w)
 		}
@@ -150,16 +151,31 @@ func sameSpec(a, b BudgetSpec) bool {
 		a.Enforce == b.Enforce && strings.Join(a.Accounts, ",") == strings.Join(b.Accounts, ",")
 }
 
+// reportedLiftCheck records, per budget name, when Cost Explorer was last read
+// to see whether a raise lifts its frozen scope.
+const reportedLiftCheck = "lift_check"
+
 // liftRaised lifts a frozen scope whose threshold was raised above both its
 // threshold at freeze time and current spend. Spend comes from Cost Explorer,
 // not the budget: updating a budget zeroes its spend until AWS recalculates,
 // so the budget's figure would lift a freeze that is still over the new
 // threshold on every run after the raise.
-func (g *Guard) liftRaised(ctx context.Context, want []BudgetSpec, _ map[string]BudgetStatus) error {
+//
+// A budget's figure can read low after an update but never high, so one at or
+// over the new threshold keeps the freeze without a paid Cost Explorer read.
+// Otherwise Cost Explorer is read at most every SpendCheckEvery per budget; a
+// new raise clears that, so it is checked on the run that makes it. existing
+// is the budgets as read at the start of the run.
+func (g *Guard) liftRaised(ctx context.Context, want []BudgetSpec, existing map[string]BudgetStatus) error {
 	frozen, err := g.State.ListFrozen(ctx)
 	if err != nil {
 		return fmt.Errorf("list frozen: %w", err)
 	}
+	checked, err := g.State.Reported(ctx, reportedLiftCheck)
+	if err != nil {
+		return err
+	}
+	now := g.now()
 	specs := map[config.Target]BudgetSpec{}
 	for _, w := range want {
 		specs[w.Target] = w
@@ -174,10 +190,21 @@ func (g *Guard) liftRaised(ctx context.Context, want []BudgetSpec, _ map[string]
 		if threshold <= f.ThresholdUSD {
 			continue // not raised: no spend read needed
 		}
-		actual, ok := g.spendFor(ctx, w, "lift")
-		if !ok || actual >= threshold {
+		if e, ok := existing[w.Name]; ok && e.ActualUSD >= threshold {
+			continue // still over by the budget's own figure
+		}
+		if last, ok := checked[w.Name]; ok && now.Sub(last) < SpendCheckEvery {
 			continue
 		}
+		actual, ok := g.spendFor(ctx, w, "lift")
+		if !ok {
+			continue // a failed read is retried on the next run
+		}
+		_ = g.State.MarkReported(ctx, reportedLiftCheck, w.Name, now)
+		if actual >= threshold {
+			continue
+		}
+		_ = g.State.ClearReported(ctx, reportedLiftCheck, w.Name)
 		if err := g.lift(ctx, f, w, "budget_raised", map[string]any{
 			"actual_usd": actual, "threshold_usd": threshold, "spend_source": SpendSourceCostExplorer,
 		}); err != nil {

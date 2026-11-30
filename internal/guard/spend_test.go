@@ -54,6 +54,59 @@ func TestRaiseStillTooLowKeepsFreezeWhenBudgetReadsZero(t *testing.T) {
 	}
 }
 
+// A raise the budget's own figure shows is still too low keeps the freeze
+// without reading Cost Explorer on any run, as Cost Explorer reads are billed.
+func TestRaiseStillTooLowByTheBudgetReadsNoCostExplorer(t *testing.T) {
+	h := newHarness(t)
+	freezeX(h, 46000)
+	h.publish(enforceDoc("51000", "stay_frozen")) // threshold 45900 < 46000
+	h.pull()
+	approveAndWait(h, "2", time.Hour)
+	before := h.spend.calls
+	for i := 0; i < 24; i++ { // two hours of pulls
+		h.pull()
+		h.now = h.now.Add(5 * time.Minute)
+	}
+	if n := h.spend.calls - before; n != 0 || len(h.budgets.releases) != 0 {
+		t.Fatalf("%d Cost Explorer reads, releases %v", n, h.budgets.releases)
+	}
+}
+
+// While a raised budget reads zero, Cost Explorer is read on the raise's run
+// and then at most hourly, not on every run.
+func TestRaiseOnAZeroedBudgetReadsCostExplorerHourly(t *testing.T) {
+	h := newHarness(t)
+	freezeX(h, 46000)
+	h.publish(enforceDoc("51000", "stay_frozen")) // threshold 45900 < 46000
+	h.pull()
+	approveAndWait(h, "2", time.Hour)
+	h.budgets.setActual(bX, 0) // AWS zeroed it on the update
+	before := h.spend.calls
+	h.pull()
+	if n := h.spend.calls - before; n != 1 {
+		t.Fatalf("raise not checked on its run: %d reads", n)
+	}
+	for i := 0; i < 11; i++ { // 55 minutes of pulls
+		h.now = h.now.Add(5 * time.Minute)
+		h.pull()
+	}
+	if n := h.spend.calls - before; n != 1 {
+		t.Fatalf("read more than hourly: %d reads", n)
+	}
+	h.now = h.now.Add(5 * time.Minute)
+	h.pull()
+	if n := h.spend.calls - before; n != 2 || len(h.budgets.releases) != 0 {
+		t.Fatalf("hourly read: %d reads, releases %v", n, h.budgets.releases)
+	}
+	// Spend falls under the threshold (a refund): the next hourly read lifts.
+	h.spend.byAccount[tX.ID] = 40000
+	h.now = h.now.Add(time.Hour)
+	h.pull()
+	if len(h.budgets.releases) != 1 {
+		t.Fatalf("not lifted: %v", h.events.kinds())
+	}
+}
+
 func TestRaiseAboveSpendLiftsWithCostExplorerFigure(t *testing.T) {
 	h := newHarness(t)
 	freezeX(h, 46000)
