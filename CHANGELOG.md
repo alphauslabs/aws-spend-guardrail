@@ -4,6 +4,8 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+## [v0.2.19] - 2026-11-30
+
 ### Upgrade
 1. Update the stack's template and package, as in [upgrading](docs/upgrade.md). The template adds an alarm; its revision stays 8.
 
