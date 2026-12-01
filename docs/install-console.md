@@ -78,6 +78,8 @@ The link only works in the payer account it was made for. Opened in any other ac
 4. Choose **Next** twice. On the review page, tick **I acknowledge that AWS CloudFormation might create IAM resources**, then **Submit**.
 5. Wait for **CREATE_COMPLETE** on the **Events** tab (a few minutes). If you gave an alert email, confirm the subscription email AWS sends.
 
+If creation fails at once with "Validation failed", and the validation details name `GuardClaim` and say that `/spend-guardrail/guard` already exists, this payer account already has a guard, and a payer can hold only one. The stack rolls back without changing the existing guard. To see which stack holds the payer, open **Systems Manager → Parameter Store → /spend-guardrail/guard**: its value names the MSP id and stack. Update that stack instead, or delete it first if this payer should move to another MSP id (see [One guard per payer](install.md#one-guard-per-payer)). Then delete the failed stack.
+
 ## 6. Check it works
 
 Within about 5 minutes:

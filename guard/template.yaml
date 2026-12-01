@@ -147,6 +147,19 @@ Conditions:
   PricePublishing: !And [!Equals [!Ref PublishSharedPrices, "true"], !Not [!Equals [!Ref PricePublisherSecretArn, ""]]]
 
 Resources:
+  # One guard per payer (refuse-second-guard). The name is the same in every
+  # payer and for every MSP id, so a second stack fails here with "already
+  # exists". Both functions depend on it, so a refused stack never creates
+  # them, and its rollback has no teardown to delete the first guard's
+  # budgets. Never rename it: an old and a new stack could then coexist.
+  GuardClaim:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /spend-guardrail/guard
+      Type: String
+      Value: !Sub msp=${MSPId} stack=${AWS::StackName}
+      Description: This payer's one aws-spend-guardrail guard. A second guard stack in this account is refused while this exists.
+
   # The AI pack's cutoff, created unattached. The guard attaches it to an
   # account that passes an AI cap or trips an AI rule. It denies AI access
   # only: every Bedrock and AgentCore action that starts paid model work or a
@@ -959,7 +972,7 @@ Resources:
 
   GuardFunction:
     Type: AWS::Lambda::Function
-    DependsOn: GuardLogGroup
+    DependsOn: [GuardLogGroup, GuardClaim]
     Properties:
       FunctionName: !Sub guardrail-${MSPId}
       Description: aws-spend-guardrail guard
@@ -1006,7 +1019,7 @@ Resources:
           GUARD_VERSION: !Ref GuardVersion
           # Bump with MinTemplateRevision (internal/guard/deployment.go) when the
           # code needs something older templates lack (add-guard-upgrades D2).
-          TEMPLATE_REVISION: "8"
+          TEMPLATE_REVISION: "9"
 
   NotifySubscription:
     Type: AWS::SNS::Subscription
@@ -1062,7 +1075,7 @@ Resources:
 
   OutboxFunction:
     Type: AWS::Lambda::Function
-    DependsOn: OutboxLogGroup
+    DependsOn: [OutboxLogGroup, GuardClaim]
     Properties:
       FunctionName: !Sub guardrail-${MSPId}-outbox
       Description: aws-spend-guardrail outbox, writes guard events to Jennah

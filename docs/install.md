@@ -1,6 +1,6 @@
 # Install
 
-One CloudFormation stack per payer (management) account, in us-east-1. An MSP with several payer orgs installs one stack in each, all with the same `MSPId`; each reads its own config, named by its payer account. Deploy it through your own pipeline from a version you reviewed. To do it in the AWS console instead of the AWS CLI, follow [install from the console](install-console.md). To move an installed stack to a newer release, see [upgrading](upgrade.md).
+One CloudFormation stack per payer (management) account, in us-east-1. An MSP with several payer orgs installs one stack in each, all with the same `MSPId`; each reads its own config, named by its payer account. A payer account can hold only one guard: a second stack is refused, whatever its name or MSP id (see [One guard per payer](#one-guard-per-payer)). Deploy it through your own pipeline from a version you reviewed. To do it in the AWS console instead of the AWS CLI, follow [install from the console](install-console.md). To move an installed stack to a newer release, see [upgrading](upgrade.md).
 
 ## Before you start
 
@@ -97,7 +97,21 @@ An approval alone doesn't guard against a fast mistake: a careless click, or an 
 - With `ReactToAccountEvents=true`, an EventBridge rule that runs the coverage check when accounts change.
 - With `EnableAIGuard=true`, the AI cutoff SCP (unattached), a one-minute schedule to read the organization trail, and permission for the guard to read the trail's bucket (and decrypt with its KMS key, if set) and to attach or detach the AI cutoff policy on accounts only. The delete-time step also detaches every AI cutoff.
 
+- An SSM parameter, `/spend-guardrail/guard`, that marks this payer's one guard (see below).
+
 Budgets are not stack resources. The guard creates and updates them from config, named `guardrail-<account|ou>-<id>` and tagged `guardrail:owned=true`. It never touches other budgets.
+
+### One guard per payer
+
+Every guard treats every `guardrail-` budget in its payer account as its own, and removes the ones its config doesn't list. Two guards in one payer would delete each other's budgets and lift each other's freezes on every run. So the stack creates the SSM parameter `/spend-guardrail/guard`, and its value names the guard that holds the payer (for example `msp=msp_a stack=guardrail-msp-a`). That name is the same in every payer, so a second stack fails on it with an error that the parameter already exists. The second stack's guard function is never created, its rollback touches nothing of the first guard's, and the first guard keeps running unchanged.
+
+To see which stack holds a payer:
+
+```
+aws ssm get-parameter --region us-east-1 --name /spend-guardrail/guard --query Parameter.Value
+```
+
+To move a payer to another MSP id or stack name, delete the old stack first (which lifts its freezes and removes its budgets), then create the new one. Don't delete the parameter by hand: it is the only thing that stops a second guard.
 
 ## Protect the payer account side
 
@@ -206,4 +220,4 @@ Prefer OU scopes where accounts can share a ceiling: one OU scope is one budget 
 
 ## Remove
 
-Delete the stack. Before the function and policies go, it lifts every freeze the guard recorded and deletes the budgets it owns. The data in Jennah stays for the record. If you create the stack again, the new guard resumes from the config version that was in force, and a loosening still waiting for approval keeps waiting (see [Reinstall a guard](operating.md#reinstall-a-guard)).
+Delete the stack. Before the function and policies go, it lifts every freeze the guard recorded and deletes the budgets it owns. Deleting it also removes `/spend-guardrail/guard`, so the payer can take a new guard. The data in Jennah stays for the record. If you create the stack again, the new guard resumes from the config version that was in force, and a loosening still waiting for approval keeps waiting (see [Reinstall a guard](operating.md#reinstall-a-guard)).

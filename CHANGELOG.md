@@ -4,6 +4,15 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+### Upgrade
+1. Update the stack's template and package, as in [upgrading](docs/upgrade.md). The template revision is now 9. The update creates the SSM parameter `/spend-guardrail/guard`; if it fails because the parameter already exists, a second guard stack runs in this payer, and one of them must be deleted first. A guard of this release on an older template keeps running but alerts that its template is older than it needs.
+
+### Added
+- One guard per payer. The stack creates the SSM parameter `/spend-guardrail/guard`, naming its MSP id and stack, so a second guard stack in the same payer account fails before its guard function is created. Two guards in one payer deleted each other's budgets and lifted each other's freezes on every run, and deleting either stack removed both guards' budgets. See [One guard per payer](docs/install.md#one-guard-per-payer).
+
+### Security-relevant
+- The stack creates one SSM parameter (`/spend-guardrail/guard`) holding the MSP id and stack name. No IAM permissions change.
+
 ## [v0.2.20] - 2026-11-30
 
 ### Upgrade

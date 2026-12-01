@@ -17,7 +17,7 @@ Every named resource in `guard/template.yaml` includes `${MSPId}` (policies, fun
 
 ### D1. The claim is an SSM parameter with a fixed name
 
-The stack creates `AWS::SSM::Parameter` named `/aws-spend-guardrail/guard`, with a `String` value such as `msp=<MSPId> stack=<StackName>` and a description saying it marks the payer's one guard. Creating a parameter whose name exists fails with an "already exists" error, so the second stack's creation fails on it. A rollback deletes only the resources that stack created, so it leaves the first stack's parameter in place. A standard parameter is free.
+The stack creates `AWS::SSM::Parameter` named `/spend-guardrail/guard`, with a `String` value such as `msp=<MSPId> stack=<StackName>` and a description saying it marks the payer's one guard. Creating a parameter whose name exists fails with an "already exists" error, so the second stack's creation fails on it. A rollback deletes only the resources that stack created, so it leaves the first stack's parameter in place. A standard parameter is free.
 
 Alternatives:
 - **A fixed-name IAM role or managed policy.** This also collides, but IAM names are global, and a fixed-name role holding no permissions is an odd resource for an operator to find. The SSM parameter can carry the owner in its value.
@@ -25,6 +25,8 @@ Alternatives:
 - **A check in the guard at run time.** The guard would refuse to reconcile when another guard holds the payer. But a guard running pre-claim code wouldn't check, and the stack would still create fine, so the operator only learns of the problem from alarms. The claim covers new installs, which is where a second guard comes from.
 
 ### D2. The guard function depends on the claim
+
+In practice (task 3.2), CloudFormation refuses the second stack even earlier: its pre-deployment validation checks for the parameter's name and fails the stack before creating any resource. The dependency stays as the backstop in case that validation is skipped or a race gets past it.
 
 `GuardFunction` gets `DependsOn: [GuardLogGroup, GuardClaim]`. CloudFormation creates a resource only after the resources it depends on succeed. So if the claim fails, the function isn't created, and neither is anything that references it: `PullSchedule`, `DailySchedule`, `TrailSchedule`, `PricePublishSchedule`, `AccountEventsRule`, the invoke permissions, `NotifySubscription`, and `Teardown`. The teardown is what makes this matter. On rollback it would run its delete handler, which deletes every owned budget in the payer, including the first guard's. Without the function, there is no teardown to run.
 
