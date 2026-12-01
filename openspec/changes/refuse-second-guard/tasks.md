@@ -11,7 +11,7 @@
 
 ## 3. Live check (e2e, with the user's OK)
 
-- [ ] 3.1 Deploy the template to `guardrail-e2e` as an update, then confirm that the update succeeded and that the parameter exists with `msp=e2e stack=guardrail-e2e`.
+- [x] 3.1 Deploy the template to `guardrail-e2e` as an update, then confirm that the update succeeded and that the parameter exists with `msp=e2e stack=guardrail-e2e`. 2026-12-01: released as v0.2.21 and deployed at 11:29 UTC; `GuardClaim` was created in the update, the parameter reads `msp=e2e stack=guardrail-e2e` (version 1), `guardrail versions` shows v0.2.21 current with the release zip's code hash, no errors and 9 budgets after the update.
 - [x] 3.2 Prove the refusal without risking e2e. Create a throwaway stack from a minimal template holding only the same `GuardClaim` definition plus one inert resource that depends on it. Confirm that the claim fails with "already exists", that the inert resource is never created, that the stack rolls back, and that the e2e parameter and the guard's budgets are unchanged. Then delete the throwaway stack. 2026-12-01: stacks `claimtest-a` (holding the claim) and `claimtest-b` in the e2e payer. B failed at pre-deployment validation (`NAME_CONFLICT_VALIDATION`, "Resource of type 'AWS::SSM::Parameter' with identifier '/spend-guardrail/guard' already exists.") before any resource was created, so the dependent never existed; A's value stayed at version 1, and the guard's 9 budgets were unchanged. Both stacks were deleted, which removed the parameter. Recorded in `docs/aws-facts.md`.
 
 ## Workflow follow-up
