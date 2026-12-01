@@ -4,6 +4,8 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+## [v0.2.21] - 2026-12-01
+
 ### Upgrade
 1. Update the stack's template and package, as in [upgrading](docs/upgrade.md). The template revision is now 9. The update creates the SSM parameter `/spend-guardrail/guard`; if it fails because the parameter already exists, a second guard stack runs in this payer, and one of them must be deleted first. A guard of this release on an older template keeps running but alerts that its template is older than it needs.
 
