@@ -1,5 +1,14 @@
 # Proposal
 
+## Status: dropped, not implemented
+
+Dropped on 2026-11-20 and archived on 2026-12-01 without syncing its specs, so none of the requirements below are part of the guardrail. The guardrail stays an MSP-owned, payer-level backstop (account caps, freezes, and tripwires). Per-caller AI caps are to be a separate per-account agent that an MSP sells to its clients. It will live in this repo, with its own release stream, and run in the client's account, where that account's admins can manage it.
+
+The partial payer-level implementation is on the branch `wip/add-caller-caps` (commit `26a8832`, never merged). Start the per-account agent's own change from it:
+
+- **Expected to carry over:** the `callers` config field and its validation, including the tightening and loosening rules (`config/ai.go`, `config/aidiff.go`, `config/schema.json`); caller matching, where an assumed-role session counts toward its role and an IAM user, including a Bedrock API key's user, counts as itself (`internal/activity/callers.go`); reading `principalId` from trail records; and per-caller totals in the engine.
+- **Not expected to carry over:** the three caller cutoff SCPs on the organization root, their fill order, and the fallback to cutting off the whole account. A per-account agent denies a caller inside its own account instead.
+
 ## Why
 
 The AI guard caps spend per account, so one busy or compromised workload cuts off every other AI user in its account. Bedrock has no native per-role spend cap, and AWS Budgets filtered by principal lags by hours. The guard already reads each call's caller from the trail, so it can cap a single role, IAM user, or Bedrock API key and deny only that caller, within minutes.
