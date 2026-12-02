@@ -298,7 +298,7 @@ When a freeze policy is attached to a scope's target, the guard SHALL record a `
 - **THEN** a message naming the scope, ceiling, threshold and actual cost is published to the local alert topic
 
 ### Requirement: Raising the budget lifts a freeze
-When an applied config raises a frozen scope's ceiling so that actual cost is below the new threshold, the guard SHALL detach the scope's freeze policy and record a `lift` event. Raising a ceiling is a loosening and SHALL take effect only as `guard-config` allows.
+When an applied config raises a frozen scope's ceiling so that actual cost is below the new threshold, the guard SHALL detach the scope's freeze policy and record a `lift` event. Raising a ceiling is a loosening and SHALL take effect only as `guard-config` allows. When the guard checks a raise and finds actual cost at or above the new threshold, it SHALL settle that raise by recording the new threshold on the freeze, and only a later, higher threshold SHALL lead to another check.
 
 #### Scenario: An approved raise lifts the freeze
 - **WHEN** a frozen scope at 46000 USD actual cost has its ceiling raised from 50000 to 60000 USD with a 90% threshold, and the raise is applied
@@ -308,8 +308,12 @@ When an applied config raises a frozen scope's ceiling so that actual cost is be
 - **WHEN** the same scope's ceiling is raised to 51000 USD with a 90% threshold
 - **THEN** the freeze stays attached, because actual cost is still above the new threshold
 
+#### Scenario: A settled raise doesn't lift later
+- **WHEN** a raise to a 45900 USD threshold was checked and settled while actual cost was 46000 USD, and actual cost later reads lower, for example after a credit
+- **THEN** the freeze stays attached until a later raise sets a threshold above 45900 USD and that raise's check finds actual cost below it
+
 ### Requirement: A new period lifts a freeze only when configured
-Each scope SHALL have a month-end setting, `auto_lift` or `stay_frozen`, defaulting to `stay_frozen`. At the start of a new budget period, a frozen scope with `auto_lift` SHALL be lifted and a `lift` event recorded. A scope with `stay_frozen` SHALL remain frozen until its ceiling is raised.
+Each scope SHALL have a month-end setting, `auto_lift` or `stay_frozen`, defaulting to `stay_frozen`. At the start of a new budget period, a frozen scope with `auto_lift` SHALL be lifted and a `lift` event recorded. A scope with `stay_frozen` SHALL remain frozen until its ceiling is raised by a config applied during the new period, or later. A threshold already in force before the new period began SHALL NOT lift a `stay_frozen` freeze in the new period, whatever the new period's spend.
 
 #### Scenario: Auto lift at the new month
 - **WHEN** a new month starts and a frozen scope has `auto_lift`
@@ -318,6 +322,14 @@ Each scope SHALL have a month-end setting, `auto_lift` or `stay_frozen`, default
 #### Scenario: Stay frozen at the new month
 - **WHEN** a new month starts and a frozen scope has `stay_frozen`
 - **THEN** the freeze policy stays attached
+
+#### Scenario: A raise from the previous month doesn't lift at the new month
+- **WHEN** a `stay_frozen` scope froze at a 7.00 USD threshold, its ceiling was raised to a 7.20 USD threshold during the same month while spend stayed at 17.57 USD, and the new month's spend so far is 0.19 USD
+- **THEN** the freeze stays in force in the new month, and no `lift` event is recorded
+
+#### Scenario: A raise in the new month lifts
+- **WHEN** a `stay_frozen` scope is frozen into a new month, and a config applied during the new month raises its threshold above the new month's spend
+- **THEN** the freeze is lifted and a `lift` event with reason `budget_raised` is recorded
 
 ### Requirement: Drift is detected and reported
 At least daily, and after every reconcile, the guard SHALL compare the freeze policies' actual attachments and its owned budgets with what the applied config and recorded freezes imply. Any difference SHALL be recorded as a `drift` event and alerted locally. The guard SHALL NOT silently re-attach a freeze someone detached.
@@ -358,3 +370,25 @@ When a changed budget still reports zero after 48 hours while Cost Explorer show
 #### Scenario: The budget catches up
 - **WHEN** that budget reports spend at 15:00 on November 22
 - **THEN** one alert says it caught up after 54 hours, and the watch ends
+
+### Requirement: A stay_frozen freeze is kept when AWS resets its action at a new period
+When a budget period starts for a scope the guard froze whose config is `stay_frozen`, and the scope's freeze policy is no longer attached because AWS reset the budget's executed action (the action reads as in standby), the guard SHALL attach the policy again within one pull and SHALL write a `freeze_carried` event saying AWS reset the action at a new period. If the reset is still in progress, a later run SHALL finish it.
+
+#### Scenario: AWS resets the action on the first of the month
+- **WHEN** account 891376926337 has been frozen since 2026-11-13 with `stay_frozen`, and on 2026-12-01 AWS resets its budget's action and detaches the freeze policy
+- **THEN** on its next pull the guard attaches the policy again and records `freeze_carried`, and the scope stays recorded as frozen since 2026-11-13
+
+#### Scenario: AWS keeps the action executed
+- **WHEN** a new period starts and the freeze policy stays attached
+- **THEN** the guard does nothing for that scope
+
+### Requirement: Drift doesn't mistake an AWS reset for a person detaching a freeze
+The daily drift check SHALL NOT alert about, or clear the record of, a frozen scope whose policy is detached because AWS reset its action at a new period, or whose carry is still pending. A policy detached while the budget's action still reads as executed SHALL be treated as detached outside the guard, as before.
+
+#### Scenario: A person detaches a freeze mid-month
+- **WHEN** someone detaches the freeze policy from a frozen scope and the budget's action still reads as executed
+- **THEN** the drift check alerts that the freeze was detached outside the guard and clears the record, and the guard does not attach it again
+
+#### Scenario: The reset and the daily check coincide
+- **WHEN** AWS resets the action at a new period shortly before the daily run
+- **THEN** the guard attaches the policy again before the drift check, which then finds it attached and reports nothing
