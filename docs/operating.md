@@ -164,7 +164,18 @@ Local alerts (freezes, rejected configs, Jennah outages, and unprotected account
 - the stack's `AlertEmail`, set at install. Config can never remove it, so someone still hears about a freeze if Jennah is unreachable or the config is changed by mistake. A distribution list works well here.
 - the config's `alert_emails`. Every addition or removal needs the same approval as a loosening.
 
-Alerts name the accounts they mention, for example `Account 730335604511 (e2enormal) is cut off`, with names from the organization's account list (read at most once an hour, with the permission the guard already has). Account ids inside ARNs, cutoff ids, and the `Error:` line are left as they are. When names can't be read, the alert goes out at once with bare ids; when a name would make the subject longer than the 100 characters SNS allows, the subject keeps the bare id and the body still names it. Loosening approvals name accounts the same way. Events in the inbox keep identifying accounts by id only.
+Alerts name the accounts they mention, for example `Account 730335604511 (e2enormal) is cut off`, with names from the organization's account list (read at most once an hour, with the permission the guard already has). Account ids inside ARNs, cutoff ids, and the `Error:` line are left as they are. When names can't be read, the alert goes out at once with bare ids; when a name would make the subject longer than the 100 characters SNS allows, the subject keeps the bare id and the body still names it. Loosening approvals name accounts the same way. Other events in the inbox keep identifying accounts by id only; `alert` events carry each alert as it was emailed, names included.
+
+### Alerts in the inbox
+
+Every alert the guard sends is also recorded in the inbox as an `alert` event: its subject and message exactly as emailed (payer prefix and account names included), when it was sent, and whether SNS accepted it (`delivered`, with `error` when it didn't). Recording goes through the outbox like other events, so an alert sent while Jennah is unreachable is recorded once Jennah is back, and it never delays or blocks the email. Each send is its own event, so a reminder repeated hours later appears again. To read the last day's alerts:
+
+```
+jnh datasets query guardrail.msp_a.123456789012.inbox --table events \
+  --where kind=alert --where 'occurred_at>=2026-12-01T00:00:00Z' --order-by occurred_at:asc --limit 200 -o ndjson
+```
+
+The two CloudWatch alarms the stack creates (the guard error alarm and the outbox dead-letter alarm) email from CloudWatch directly and aren't recorded; the conditions behind them show in the guard's events and heartbeat.
 
 On each run, the guard compares the topic's email subscriptions with `alert_emails` in the config in force:
 

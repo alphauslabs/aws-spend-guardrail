@@ -4,6 +4,15 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 10).
+
+### Added
+- Every local alert the guard sends is also recorded in the inbox as an `alert` event, with its subject and message exactly as emailed and whether SNS accepted it, so the alerts can be reviewed from Jennah. It goes through the outbox and never delays or blocks the email. The stack's two CloudWatch alarms email directly and aren't recorded. See [alerts in the inbox](docs/operating.md#alerts-in-the-inbox).
+
+### Security-relevant
+- The text of every local alert, which names accounts and amounts, now also goes to the payer org's Jennah inbox, with the writer key the guard already uses for events. No IAM permissions change.
+
 ## [v0.2.23] - 2026-12-02
 
 ### Upgrade

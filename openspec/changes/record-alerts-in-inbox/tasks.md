@@ -2,14 +2,14 @@
 
 ## 1. Guard
 
-- [ ] 1.1 Add the optional `Record` hook to `awsx.Alerts`, called after publishing with the final subject and message and the publish error (design D1). Verify with tests: the recorded text has account names and the prefix, the subject is the trimmed one, a publish failure is recorded with its error and still returned, and no hook means no change.
-- [ ] 1.2 Add `schema.KindAlert` and a guard method that emits it through the event sink with the event id and detail of design D2, logging (not returning) its own failure (D3). Verify with tests: one event per send, distinct ids for two identical alerts sent at different times, `delivered` false with the error when publishing failed.
-- [ ] 1.3 Wire the hook in `guard/main.go` for the guard function, so the guard's alerts, the AI guard engine's alerts, and the startup alert are all recorded. Verify with a test of the AI engine's alert path reaching the hook, and by reading `main.go`.
+- [x] 1.1 Add the optional `Record` hook to `awsx.Alerts`, called after publishing with the final subject and message and the publish error (design D1). Verify with tests: the recorded text has account names and the prefix, the subject is the trimmed one, a publish failure is recorded with its error and still returned, and no hook means no change.
+- [x] 1.2 Add `schema.KindAlert` and a guard method that emits it through the event sink with the event id and detail of design D2, logging (not returning) its own failure (D3). Verify with tests: one event per send, distinct ids for two identical alerts sent at different times, `delivered` false with the error when publishing failed.
+- [x] 1.3 Wire the hook in `guard/main.go` for the guard function, so the guard's alerts, the AI guard engine's alerts, and the startup alert are all recorded. Verify with a test of the AI engine's alert path reaching the hook, and by reading `main.go`.
 
 ## 2. Docs and build
 
-- [ ] 2.1 Document in `docs/operating.md` that alerts are recorded as `alert` events, how to read them with `jnh`, and that CloudWatch alarm emails aren't; add a CHANGELOG entry under Unreleased. Verify with the changelog check against a draft version and the docs style.
-- [ ] 2.2 Run `go vet ./...` and `go test ./...`; verify all pass.
+- [x] 2.1 Document in `docs/operating.md` that alerts are recorded as `alert` events, how to read them with `jnh`, and that CloudWatch alarm emails aren't; add a CHANGELOG entry under Unreleased. Verify with the changelog check against a draft version and the docs style.
+- [x] 2.2 Run `go vet ./...` and `go test ./...`; verify all pass.
 
 ## 3. Live check (e2e, with the user's OK)
 

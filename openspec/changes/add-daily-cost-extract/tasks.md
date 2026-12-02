@@ -20,7 +20,7 @@
 
 ## 4. Live check (e2e, with the user's OK)
 
-- [ ] 4.1 On e2e, deploy this build, rerun setup, set `ExportDailyCosts=true`, and confirm: the backfill finishes and how far back Cost Explorer's daily data goes (record it in `docs/aws-facts.md`); a day's breakdowns sum to the same total as Cost Explorer's own total for that day; the number of Cost Explorer requests per day from CloudTrail is within the caps; and the heartbeat shows the extract's progress.
+- [x] 4.1 On e2e, deploy this build, rerun setup, set `ExportDailyCosts=true`, and confirm: the backfill finishes and how far back Cost Explorer's daily data goes (record it in `docs/aws-facts.md`); a day's breakdowns sum to the same total as Cost Explorer's own total for that day; the number of Cost Explorer requests per day from CloudTrail is within the caps; and the heartbeat shows the extract's progress. Done 2026-12-02 with v0.2.23: enabled 10:27 UTC; the backfill reached its target, 2025-11-01, at 10:47 (Cost Explorer keeps 14 months by default and refuses older days with `ValidationException` "You haven't enabled historical data beyond 14 months.", which the extract's check matches); the three breakdowns of 2026-11-15 and 2026-06-10 each summed exactly to Cost Explorer's daily total; CloudTrail shows 9, 9, 9, 9, and 6 requests on the five runs, 42 in all; the 10:27 heartbeat carried `cost_extract` with the backfill in progress. Recorded in `docs/aws-facts.md`.
 
 ## Workflow follow-up
 

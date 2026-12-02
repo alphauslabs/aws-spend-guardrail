@@ -8,13 +8,16 @@ package guard
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/alphauslabs/aws-spend-guardrail/config"
 	"github.com/alphauslabs/aws-spend-guardrail/internal/jennah"
+	"github.com/alphauslabs/aws-spend-guardrail/schema"
 )
 
 // ConfigSource reads config versions and manages loosening approvals. It is
@@ -330,6 +333,30 @@ func (g *Guard) emitAt(ctx context.Context, at time.Time, kind, id, scope string
 
 func (g *Guard) alert(ctx context.Context, subject, msg string) {
 	_ = g.Alerts.Alert(ctx, subject, msg)
+}
+
+// RecordAlert records a local alert, as sent, as an inbox event
+// (record-alerts-in-inbox D2). It queues the event directly rather than
+// through emit, whose own failure alerts, so a failure here is only logged
+// and can't loop (D3).
+func (g *Guard) RecordAlert(ctx context.Context, subject, msg string, sendErr error) {
+	at := g.now()
+	sum := sha256.Sum256([]byte(subject + "\n" + msg))
+	detail := map[string]any{"subject": subject, "message": msg, "delivered": sendErr == nil}
+	if sendErr != nil {
+		detail["error"] = sendErr.Error()
+	}
+	raw, _ := json.Marshal(detail)
+	e := jennah.Event{
+		ID:           fmt.Sprintf("%s:%d:%x", schema.KindAlert, at.UnixNano(), sum[:4]),
+		OccurredAt:   at,
+		Kind:         schema.KindAlert,
+		GuardVersion: g.S.GuardVersion,
+		Detail:       raw,
+	}
+	if err := g.Events.Emit(ctx, e); err != nil {
+		log.Printf("alert %q not recorded in the inbox: %v", subject, err)
+	}
 }
 
 func (g *Guard) policyFor(style string) string {

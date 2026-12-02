@@ -147,13 +147,14 @@ func setup(ctx context.Context) *app {
 	// (add-account-names-in-alerts), cached for the life of this function
 	// instance and shared by both.
 	names := (&awsx.AccountNames{List: (&awsx.Org{API: orgs}).ListAccounts}).Names
+	alerts := &awsx.Alerts{API: snsClient, TopicARN: env("ALERT_TOPIC_ARN"), Prefix: "[" + payer + "]", Names: names}
 	a := &app{
 		g: &guard.Guard{
 			S:      s,
 			Config: reader,
 			Inbox:  reader,
 			Events: &outbox.Producer{SQS: sqs.NewFromConfig(cfg), QueueURL: env("OUTBOX_QUEUE_URL")},
-			Alerts: &awsx.Alerts{API: snsClient, TopicARN: env("ALERT_TOPIC_ARN"), Prefix: "[" + payer + "]", Names: names},
+			Alerts: alerts,
 			Names:  names,
 			State:  &awsx.State{API: dynamodb.NewFromConfig(cfg), Table: env("STATE_TABLE")},
 			Budgets: &awsx.Budgets{
@@ -175,6 +176,9 @@ func setup(ctx context.Context) *app {
 		},
 		consumer: &outbox.Consumer{Jennah: writer, Inbox: reader, DatasetID: schema.InboxDatasetID(mspID, payer)},
 	}
+	// Every alert sent from here on, the AI guard's and the startup alert's
+	// included, is also recorded in the inbox (record-alerts-in-inbox).
+	alerts.Record = a.g.RecordAlert
 	// Shared price publishing, on in one payer org per enterprise
 	// (add-scheduled-price-publish). The publisher key is read only when it's
 	// used: by the publish task, and by the daily expiry check (D4, D6).

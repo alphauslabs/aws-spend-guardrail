@@ -344,6 +344,10 @@ type Alerts struct {
 	// account ids in the subject and body (add-account-names-in-alerts). It
 	// returns nil when it has none, and the alert goes out with bare ids.
 	Names func(context.Context) map[string]string
+	// Record, when set, is called after publishing with the subject and
+	// message exactly as sent and the publish error, if any
+	// (record-alerts-in-inbox D1). Its outcome never changes the alert's.
+	Record func(ctx context.Context, subject, msg string, sendErr error)
 }
 
 // maxSubject is SNS's limit on a message subject.
@@ -366,6 +370,9 @@ func (a *Alerts) Alert(ctx context.Context, subject, msg string) error {
 		subject = subject[:maxSubject]
 	}
 	_, err := a.API.Publish(ctx, &sns.PublishInput{TopicArn: aws.String(a.TopicARN), Subject: aws.String(subject), Message: aws.String(msg)})
+	if a.Record != nil {
+		a.Record(ctx, subject, msg, err)
+	}
 	return err
 }
 

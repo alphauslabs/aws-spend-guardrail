@@ -58,6 +58,7 @@ const (
 	KindStaleScope       = "stale_scope"         // an account scope naming an account not in the org
 	KindHeartbeat        = "heartbeat"
 	KindGuardInstalled   = "guard_installed" // a guard's first run with no stored state (fix-reinstall-loosening)
+	KindAlert            = "alert"           // a local alert as emailed (record-alerts-in-inbox)
 
 	KindRecipientSubscribed  = "alert_recipient_subscribed"  // the guard asked SNS to subscribe a config recipient
 	KindRecipientRemoved     = "alert_recipient_removed"     // the guard unsubscribed a recipient no longer in the config
