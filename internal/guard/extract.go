@@ -13,7 +13,7 @@ import (
 
 // The daily cost extract (add-daily-cost-extract): each account's daily cost by
 // service, region, and record type, from Cost Explorer to the inbox's
-// daily_costs table. Opt-in by the stack's ExportDailyCosts parameter (D1),
+// account_daily_costs table. Opt-in by the stack's ExportDailyCosts parameter (D1),
 // never on the freeze path (D6).
 
 // CostSource reads daily cost from Cost Explorer for one breakdown. Each page
@@ -48,7 +48,10 @@ const (
 )
 
 const (
-	metaCostExtract       = "cost_extract"
+	// The progress of the extract into account_daily_costs; the earlier
+	// "cost_extract" item, for daily_costs, is no longer read
+	// (rekey-daily-costs D3), so the extract starts again.
+	metaCostExtract       = "cost_extract.account_daily_costs"
 	reportedExtractBehind = "cost_extract_behind"
 )
 

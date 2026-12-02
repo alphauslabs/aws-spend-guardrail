@@ -276,3 +276,19 @@ func TestExtractHeartbeatField(t *testing.T) {
 		t.Fatalf("heartbeat cost_extract %v", d["cost_extract"])
 	}
 }
+
+// A guard with only the earlier extract's progress (for daily_costs) starts
+// the extract again into account_daily_costs: the last 14 days first, then
+// the backfill (rekey-daily-costs D3).
+func TestExtractStartsAgainForTheNewTable(t *testing.T) {
+	h, _, s := extractHarness(t)
+	old := extractProgress{Through: ymd(2026, 11, 19), BackfillDone: true, BackfillStart: ymd(2025, 11, 1), BackfillFrom: ymd(2025, 11, 1), EnabledAt: ymd(2026, 11, 1)}
+	if err := h.state.SetMeta(context.Background(), "cost_extract", old); err != nil {
+		t.Fatal(err)
+	}
+	h.pull()
+	p := h.extractProgress()
+	if !p.EnabledAt.Equal(h.now) || p.BackfillDone || s.days[ymd(2026, 11, 6)] != 3 || s.days[ymd(2026, 11, 19)] != 3 {
+		t.Fatalf("not started again: %+v", p)
+	}
+}

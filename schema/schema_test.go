@@ -135,8 +135,8 @@ func TestPricesTables(t *testing.T) {
 	}
 }
 
-// The daily cost extract's table (add-daily-cost-extract D3): its columns, its
-// key, and the inbox's 400-day retention on the cost's day.
+// The daily cost extract's table (rekey-daily-costs D1, D2): its columns, its
+// account-first key, no index, and the inbox's 400-day retention on the day.
 func TestDailyCostsTable(t *testing.T) {
 	var tbl *datastorev1.TableDeclaration
 	for _, d := range InboxTables() {
@@ -145,7 +145,7 @@ func TestDailyCostsTable(t *testing.T) {
 		}
 	}
 	if tbl == nil {
-		t.Fatal("inbox declares no daily_costs table")
+		t.Fatal("inbox declares no account_daily_costs table")
 	}
 	got := columns(InboxTables(), DailyCostsTable)
 	for name, typ := range map[string]datastorev1.ColumnType{
@@ -159,10 +159,18 @@ func TestDailyCostsTable(t *testing.T) {
 		ColLayoutVersion: datastorev1.ColumnType_COLUMN_TYPE_INT64,
 	} {
 		if got[name] != typ {
-			t.Errorf("daily_costs.%s: declared %v, want %v", name, got[name], typ)
+			t.Errorf("account_daily_costs.%s: declared %v, want %v", name, got[name], typ)
 		}
 	}
-	if k := strings.Join(tbl.GetPrimaryKey(), ","); k != "day,account_id,breakdown,value" {
+	if tbl.GetName() != "account_daily_costs" || len(tbl.GetIndexes()) != 0 {
+		t.Errorf("table %s, indexes %v", tbl.GetName(), tbl.GetIndexes())
+	}
+	for _, d := range InboxTables() {
+		if d.GetName() == "daily_costs" {
+			t.Error("the day-first daily_costs table is still declared")
+		}
+	}
+	if k := strings.Join(tbl.GetPrimaryKey(), ","); k != "account_id,day,breakdown,value" {
 		t.Errorf("primary key %s", k)
 	}
 	if r := tbl.GetRetention(); r.GetColumn() != ColDay || r.GetDays() != InboxRetentionDays {

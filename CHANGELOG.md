@@ -4,6 +4,16 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+### Upgrade
+1. Update the CLI, then rerun `guardrail setup` for each payer org. It adds the `account_daily_costs` table to the inbox; the inbox's events are unchanged.
+2. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 10).
+
+### Changed
+- The daily cost extract writes to a new table, `account_daily_costs`, keyed by account first, then day, breakdown, and value. The `daily_costs` table from v0.2.23 led its key with the day, so every write landed at the end of the table and its write throughput was capped (Jennah warns of this as a write hotspot). A guard of this release starts the extract again: it writes the last 14 days, then backfills up to 12 months. An inbox that already has `daily_costs` keeps it as it is, no longer written, since Jennah can't drop a single table; its rows expire after 400 days. Table layout version 3. See [daily cost extract](docs/operating.md#daily-cost-extract).
+
+### Security-relevant
+None.
+
 ## [v0.2.24] - 2026-12-02
 
 ### Upgrade

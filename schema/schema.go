@@ -15,7 +15,7 @@ import (
 )
 
 // LayoutVersion is the version of the table layouts below.
-const LayoutVersion = 2
+const LayoutVersion = 3
 
 // Config dataset: one table of immutable config versions.
 const (
@@ -163,10 +163,12 @@ func ConfigTables() []*datastorev1.TableDeclaration {
 // keeps a full year plus a month of margin for annual reviews.
 const InboxRetentionDays = 400
 
-// Daily cost extract (add-daily-cost-extract): one row per day, account,
-// breakdown, and value, upserted on each extract of that day.
+// Daily cost extract (add-daily-cost-extract): one row per account, day,
+// breakdown, and value, upserted on each extract of that day. The key leads
+// with the account so writes spread across the table (rekey-daily-costs D1);
+// the earlier daily_costs table, keyed day first, is no longer declared.
 const (
-	DailyCostsTable = "daily_costs"
+	DailyCostsTable = "account_daily_costs"
 	ColDay          = "day"        // TIMESTAMP, 00:00 UTC of the cost's day
 	ColAccountID    = "account_id" // STRING
 	ColBreakdown    = "breakdown"  // STRING: service, region, or record_type
@@ -216,7 +218,7 @@ func InboxTables() []*datastorev1.TableDeclaration {
 			col(ColExtractedAt, datastorev1.ColumnType_COLUMN_TYPE_TIMESTAMP, false),
 			col(ColLayoutVersion, datastorev1.ColumnType_COLUMN_TYPE_INT64, false),
 		},
-		PrimaryKey: []string{ColDay, ColAccountID, ColBreakdown, ColValue},
+		PrimaryKey: []string{ColAccountID, ColDay, ColBreakdown, ColValue},
 		Retention:  &datastorev1.RowRetention{Column: ColDay, Days: InboxRetentionDays},
 	}}
 }

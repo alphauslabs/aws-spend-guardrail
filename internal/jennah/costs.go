@@ -25,7 +25,7 @@ type CostRow struct {
 // size limit: a row is a few hundred bytes.
 const maxCostOpsPerCommit = 500
 
-// WriteCosts upserts cost rows into the inbox's daily_costs table, in batches.
+// WriteCosts upserts cost rows into the inbox's account_daily_costs table, in batches.
 // Every row carries extractedAt, the same for all rows a run writes, so readers
 // can tell a day's current rows from values Cost Explorer no longer reports
 // for it (design D3).

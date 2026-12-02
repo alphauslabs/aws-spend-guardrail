@@ -2,17 +2,17 @@
 
 ## 1. Schema and setup
 
-- [ ] 1.1 Declare `account_daily_costs` in `schema.InboxTables` instead of `daily_costs` (primary key `account_id, day, breakdown, value`, same columns and retention, no index; design D1, D2, D4), and bump `LayoutVersion` to 3. Verify with the schema test, updated for the new name and key order.
-- [ ] 1.2 Verify with CLI tests that setup adds `account_daily_costs` to an inbox that has `events` only, and to one that also has `daily_costs`, leaving `daily_costs` and its rows unchanged, and that a second run changes nothing.
+- [x] 1.1 Declare `account_daily_costs` in `schema.InboxTables` instead of `daily_costs` (primary key `account_id, day, breakdown, value`, same columns and retention, no index; design D1, D2, D4), and bump `LayoutVersion` to 3. Verify with the schema test, updated for the new name and key order.
+- [x] 1.2 Verify with CLI tests that setup adds `account_daily_costs` to an inbox that has `events` only, and to one that also has `daily_costs`, leaving `daily_costs` and its rows unchanged, and that a second run changes nothing.
 
 ## 2. Guard
 
-- [ ] 2.1 Write extract rows to `account_daily_costs` in `internal/jennah/costs.go`, and keep the extract's progress under `cost_extract.account_daily_costs` (D3). Verify with the jennah and guard tests, including that a guard with only the old progress item starts the extract again (last 14 days, then the backfill).
+- [x] 2.1 Write extract rows to `account_daily_costs` in `internal/jennah/costs.go`, and keep the extract's progress under `cost_extract.account_daily_costs` (D3). Verify with the jennah and guard tests, including that a guard with only the old progress item starts the extract again (last 14 days, then the backfill).
 
 ## 3. Docs and build
 
-- [ ] 3.1 Update `docs/operating.md` (table name, the `jnh` query by day and by account) and add a CHANGELOG entry under Unreleased with the upgrade steps and the note that an existing `daily_costs` table is left unused. Verify with the changelog check against a draft version and the docs style.
-- [ ] 3.2 Run `go vet ./...` and `go test ./...`; verify all pass.
+- [x] 3.1 Update `docs/operating.md` (table name, the `jnh` query by day and by account) and add a CHANGELOG entry under Unreleased with the upgrade steps and the note that an existing `daily_costs` table is left unused. Verify with the changelog check against a draft version and the docs style.
+- [x] 3.2 Run `go vet ./...` and `go test ./...`; verify all pass.
 
 ## 4. Live check (e2e, with the user's OK)
 
