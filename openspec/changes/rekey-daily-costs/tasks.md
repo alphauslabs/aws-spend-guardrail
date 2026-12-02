@@ -16,7 +16,7 @@
 
 ## 4. Live check (e2e, with the user's OK)
 
-- [ ] 4.1 On e2e, rerun setup and confirm Jennah declares `account_daily_costs` without the hotspot warning; deploy this build and confirm the new table fills from the last 14 days back to 12 months, a day's breakdowns still sum to Cost Explorer's total, and `daily_costs` gets no new rows.
+- [x] 4.1 On e2e, rerun setup and confirm Jennah declares `account_daily_costs` without the hotspot warning; deploy this build and confirm the new table fills from the last 14 days back to 12 months, a day's breakdowns still sum to Cost Explorer's total, and `daily_costs` gets no new rows. Done 2026-12-02 with v0.2.25: setup declared layout 3; the console's warning is a check on the first key column's type, which is now a string; deployed 11:38 UTC; the backfill reached 2025-11-01 at 12:02 (9, 9, 9, 9, and 6 Cost Explorer requests per run); 2026-11-15's three breakdowns each sum to Cost Explorer's 4.1402203259 USD; `daily_costs` still has 48 rows for 2026-12-01 and no write after 10:47 UTC.
 
 ## Workflow follow-up
 
