@@ -2,6 +2,7 @@ package guard
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
@@ -336,3 +337,35 @@ func TestOverLimitVersionKeepsLastValid(t *testing.T) {
 }
 
 func itoa(i int) string { return strconv.Itoa(i) }
+
+// AppliedAt records when the version in force was applied in full, and a
+// version whose loosening waits for approval doesn't move it
+// (fix-stale-raise-lift D2).
+func TestAppliedAtFollowsFullApplies(t *testing.T) {
+	h := newHarness(t)
+	t0 := h.now
+	h.publish(doc("50000", "50000"))
+	h.pull()
+	if !h.st().AppliedAt.Equal(t0) {
+		t.Fatalf("first version applied at %v, want %v", h.st().AppliedAt, t0)
+	}
+	h.now = h.now.Add(time.Hour)
+	h.pull()
+	if !h.st().AppliedAt.Equal(t0) {
+		t.Fatalf("a pull with no new version moved AppliedAt to %v", h.st().AppliedAt)
+	}
+	h.publish(doc("40000", "60000")) // tightens X now, raises Y after approval
+	h.pull()
+	if !h.st().AppliedAt.Equal(t0) {
+		t.Fatalf("a pending loosening moved AppliedAt to %v", h.st().AppliedAt)
+	}
+	approveAndWait(h, "2", time.Hour)
+	h.pull()
+	if h.st().AppliedVersion != 2 || !h.st().AppliedAt.Equal(h.now) {
+		t.Fatalf("approved version: applied %d at %v, want 2 at %v", h.st().AppliedVersion, h.st().AppliedAt, h.now)
+	}
+	var old State
+	if err := json.Unmarshal([]byte(`{"applied_version":3}`), &old); err != nil || !old.AppliedAt.IsZero() {
+		t.Fatalf("state without applied_at: %v, %v", old.AppliedAt, err)
+	}
+}

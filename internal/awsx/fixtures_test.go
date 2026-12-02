@@ -62,7 +62,7 @@ func writeFixtureState(t *testing.T, db *fakeDDB) {
 		}
 	}
 	must(st.Save(ctx, &guard.State{
-		AppliedVersion: fixtureVersion - 1, EffectiveVersion: fixtureVersion, Effective: eff, InstallID: at.Unix(), InstallChecked: true,
+		AppliedVersion: fixtureVersion - 1, AppliedAt: at, EffectiveVersion: fixtureVersion, Effective: eff, InstallID: at.Unix(), InstallChecked: true,
 		Pending: &guard.Pending{Version: fixtureVersion, ApprovalID: fixtureApproval, FirstSeen: at, Desired: desired, Note: "raise the ceiling"},
 	}))
 	must(st.MarkFrozen(ctx, guard.Frozen{Target: config.Target{Kind: "account", ID: "111122223333"}, Since: at, PeriodStart: at, PolicyID: "p-b", ThresholdUSD: 90, How: "budget action"}))

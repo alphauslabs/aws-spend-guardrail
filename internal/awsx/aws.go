@@ -208,6 +208,18 @@ func (s *State) MarkFrozen(ctx context.Context, f guard.Frozen) error {
 	return s.put(ctx, pkFrozen, f.Target.String(), f)
 }
 
+// SettleFrozen sets an existing freeze record's threshold, leaving the rest
+// of the record as it is. A target with no record is left alone.
+func (s *State) SettleFrozen(ctx context.Context, t config.Target, thresholdUSD float64) error {
+	var f guard.Frozen
+	ok, err := s.get(ctx, pkFrozen, t.String(), &f)
+	if err != nil || !ok {
+		return err
+	}
+	f.ThresholdUSD = thresholdUSD
+	return s.put(ctx, pkFrozen, t.String(), f)
+}
+
 // ClearFrozen removes a freeze record.
 func (s *State) ClearFrozen(ctx context.Context, t config.Target) error {
 	_, err := s.API.DeleteItem(ctx, &dynamodb.DeleteItemInput{TableName: aws.String(s.Table), Key: key(pkFrozen, t.String())})

@@ -17,7 +17,9 @@
 
 ### D1. Settle a raise that isn't enough
 
-When `liftRaised` finds spend at or above the new threshold, by the budget's own figure or by Cost Explorer, it sets the freeze's `ThresholdUSD` to the new threshold through a new state-store method, `SettleFrozen(ctx, target, thresholdUSD)`. The check's guard condition (`threshold <= f.ThresholdUSD` means nothing to do) then skips the scope until a higher threshold is applied. Within a period, spend only rises apart from credits and refunds, so a raise that wasn't enough wouldn't become enough. Settling makes the credit case stricter (the freeze holds), which is the safe direction.
+When `liftRaised` reads Cost Explorer and finds spend at or above the new threshold, it sets the freeze's `ThresholdUSD` to the new threshold through a new state-store method, `SettleFrozen(ctx, target, thresholdUSD)`. The check's guard condition (`threshold <= f.ThresholdUSD` means nothing to do) then skips the scope until a higher threshold is applied. Within a period, spend only rises apart from credits and refunds, so a raise that wasn't enough wouldn't become enough. Settling makes the credit case stricter (the freeze holds), which is the safe direction.
+
+The budget's own figure at or over the threshold still skips the paid read, but doesn't settle: until AWS recalculates a new period's spend (on e2e, 14 hours into 2026-12-01), the figure is still the previous period's, and settling on it could wrongly settle a raise applied early in the new period. A raise left unsettled this way at the end of its period is settled by D2.
 
 Alternative: keep the threshold and compare spend over the freeze's own period. That still lets a stale raise lift whenever it is checked late, and needs a period-bounded spend read for each check.
 
@@ -25,7 +27,7 @@ Alternative: keep the threshold and compare spend over the freeze's own period. 
 
 `State` gains `AppliedAt`, set whenever `AppliedVersion` changes. In `liftRaised`, for a freeze where `inNewPeriod` holds and the current threshold is above `f.ThresholdUSD`: if `AppliedAt` is before the scope's current period start (or is zero, as in state written by an older guard), the raise was decided in an earlier period, so the guard settles it (D1) without reading spend. Otherwise, the raise was applied in this period and is checked against this period's spend as usual.
 
-This covers a raise never checked before the period ended (for example, Cost Explorer failing during the last hour of the month). D1 alone covers the observed case.
+This covers every raise that wasn't checked before its period ended. That includes the observed case, where the budget's own figure (17.57 USD against a 7.20 USD threshold) kept the November raise from ever being read, and a Cost Explorer outage in the last hour of a month.
 
 ### D3. Carry before the raise check
 

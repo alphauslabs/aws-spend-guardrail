@@ -72,9 +72,11 @@ func TestRaiseStillTooLowByTheBudgetReadsNoCostExplorer(t *testing.T) {
 	}
 }
 
-// While a raised budget reads zero, Cost Explorer is read on the raise's run
-// and then at most hourly, not on every run.
-func TestRaiseOnAZeroedBudgetReadsCostExplorerHourly(t *testing.T) {
+// While a raised budget reads zero, Cost Explorer is read on the raise's run.
+// A read that finds spend still over settles the raise (fix-stale-raise-lift
+// D1): no further reads, a later credit doesn't lift, and only a higher raise
+// is checked again.
+func TestRaiseCheckedOnceThenSettled(t *testing.T) {
 	h := newHarness(t)
 	freezeX(h, 46000)
 	h.publish(enforceDoc("51000", "stay_frozen")) // threshold 45900 < 46000
@@ -86,24 +88,23 @@ func TestRaiseOnAZeroedBudgetReadsCostExplorerHourly(t *testing.T) {
 	if n := h.spend.calls - before; n != 1 {
 		t.Fatalf("raise not checked on its run: %d reads", n)
 	}
-	for i := 0; i < 11; i++ { // 55 minutes of pulls
+	if f := h.state.frozen[tX]; f.ThresholdUSD != 45900 {
+		t.Fatalf("raise not settled: freeze threshold %v", f.ThresholdUSD)
+	}
+	h.spend.byAccount[tX.ID] = 40000 // a credit
+	for i := 0; i < 24; i++ {        // two hours of pulls
 		h.now = h.now.Add(5 * time.Minute)
 		h.pull()
 	}
-	if n := h.spend.calls - before; n != 1 {
-		t.Fatalf("read more than hourly: %d reads", n)
+	if n := h.spend.calls - before; n != 1 || len(h.budgets.releases) != 0 {
+		t.Fatalf("settled raise read again or lifted: %d reads, releases %v", n, h.budgets.releases)
 	}
-	h.now = h.now.Add(5 * time.Minute)
+	h.publish(enforceDoc("60000", "stay_frozen")) // threshold 54000 > 40000
 	h.pull()
-	if n := h.spend.calls - before; n != 2 || len(h.budgets.releases) != 0 {
-		t.Fatalf("hourly read: %d reads, releases %v", n, h.budgets.releases)
-	}
-	// Spend falls under the threshold (a refund): the next hourly read lifts.
-	h.spend.byAccount[tX.ID] = 40000
-	h.now = h.now.Add(time.Hour)
+	approveAndWait(h, "3", time.Hour)
 	h.pull()
 	if len(h.budgets.releases) != 1 {
-		t.Fatalf("not lifted: %v", h.events.kinds())
+		t.Fatalf("higher raise not checked or not lifted: %v", h.events.kinds())
 	}
 }
 

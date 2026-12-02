@@ -162,6 +162,14 @@ func (m *memState) MarkFrozen(_ context.Context, f Frozen) error {
 	return nil
 }
 
+func (m *memState) SettleFrozen(_ context.Context, t config.Target, thresholdUSD float64) error {
+	if f, ok := m.frozen[t]; ok {
+		f.ThresholdUSD = thresholdUSD
+		m.frozen[t] = f
+	}
+	return nil
+}
+
 func (m *memState) ClearFrozen(_ context.Context, t config.Target) error {
 	delete(m.frozen, t)
 	return nil

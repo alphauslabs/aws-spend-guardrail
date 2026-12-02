@@ -128,6 +128,9 @@ func (g *Guard) evaluate(ctx context.Context, st *State) error {
 
 func (g *Guard) applyFull(ctx context.Context, st *State, version int64, desired *config.Resolved, changes []config.Change) {
 	st.Effective = desired
+	if st.AppliedVersion != version {
+		st.AppliedAt = g.now()
+	}
 	st.AppliedVersion = version
 	st.EffectiveVersion = version
 	st.Pending = nil

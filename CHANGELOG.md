@@ -4,6 +4,15 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 9).
+
+### Fixed
+- A `stay_frozen` freeze is no longer lifted at the start of a new period by a raise from the previous period. A raise that wasn't enough stayed pending, so when spend started again from near zero in the new month, the guard counted it as that raise succeeding and lifted the freeze with reason `budget_raised`. A raise is now judged once: if Cost Explorer shows spend still at or over the new threshold, the raise is settled and only a later, higher raise is checked again, and at a new period a raise applied before the period began is settled without lifting. A raise applied during the new period still lifts the freeze when that period's spend is below it. The guard also attaches a freeze AWS reset at the new period before it checks raises.
+
+### Security-relevant
+None.
+
 ## [v0.2.21] - 2026-12-01
 
 ### Upgrade

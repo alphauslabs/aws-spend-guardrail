@@ -124,13 +124,15 @@ func (g *Guard) Reconcile(ctx context.Context, eff *config.Resolved) error {
 	if err := g.reportActionLimit(ctx, limited, failed); err != nil {
 		errs = append(errs, err)
 	}
-	if err := g.liftRaised(ctx, want, existing); err != nil {
+	// Before the raise check, so a freeze AWS reset at a new period is in
+	// force again before any lift decision (fix-stale-raise-lift D3).
+	if err := g.carryPeriodResets(ctx, eff); err != nil {
+		errs = append(errs, err)
+	}
+	if err := g.liftRaised(ctx, eff, want, existing); err != nil {
 		errs = append(errs, err)
 	}
 	if err := g.carryFreezes(ctx, reset, want); err != nil {
-		errs = append(errs, err)
-	}
-	if err := g.carryPeriodResets(ctx, eff); err != nil {
 		errs = append(errs, err)
 	}
 	if err := g.watchSpend(ctx, eff, want, existing, runStart); err != nil {
@@ -166,7 +168,15 @@ const reportedLiftCheck = "lift_check"
 // Otherwise Cost Explorer is read at most every SpendCheckEvery per budget; a
 // new raise clears that, so it is checked on the run that makes it. existing
 // is the budgets as read at the start of the run.
-func (g *Guard) liftRaised(ctx context.Context, want []BudgetSpec, existing map[string]BudgetStatus) error {
+//
+// A raise is judged once (fix-stale-raise-lift). A Cost Explorer read that
+// finds spend still at or over the new threshold settles it: the freeze takes
+// the new threshold, so only a later, higher one is checked again (D1). The
+// budget's own figure only skips the read and never settles, since early in a
+// new period it can still show the last period's spend. A stay_frozen freeze
+// in a new period whose raise was applied before the period began is settled
+// without a read, so a new period's low spend can't count as that raise (D2).
+func (g *Guard) liftRaised(ctx context.Context, eff *config.Resolved, want []BudgetSpec, existing map[string]BudgetStatus) error {
 	frozen, err := g.State.ListFrozen(ctx)
 	if err != nil {
 		return fmt.Errorf("list frozen: %w", err)
@@ -175,10 +185,20 @@ func (g *Guard) liftRaised(ctx context.Context, want []BudgetSpec, existing map[
 	if err != nil {
 		return err
 	}
+	st, err := g.State.Load(ctx)
+	if err != nil {
+		return fmt.Errorf("load state: %w", err)
+	}
 	now := g.now()
 	specs := map[config.Target]BudgetSpec{}
 	for _, w := range want {
 		specs[w.Target] = w
+	}
+	scopes := map[config.Target]config.ResolvedScope{}
+	if eff != nil {
+		for _, s := range eff.Scopes {
+			scopes[s.Target] = s
+		}
 	}
 	var errs []error
 	for _, f := range frozen {
@@ -188,7 +208,15 @@ func (g *Guard) liftRaised(ctx context.Context, want []BudgetSpec, existing map[
 		}
 		threshold := w.LimitUSD * float64(w.ThresholdPct) / 100
 		if threshold <= f.ThresholdUSD {
-			continue // not raised: no spend read needed
+			continue // not raised, or the raise is settled: no spend read needed
+		}
+		if sc, ok := scopes[f.Target]; ok && inNewPeriod(f, sc, now) && st.AppliedAt.Before(PeriodStart(sc.Period, now)) {
+			// Raised in an earlier period and not enough then (D2). A zero
+			// AppliedAt, from an older guard, reads as earlier too.
+			if err := g.State.SettleFrozen(ctx, f.Target, threshold); err != nil {
+				errs = append(errs, fmt.Errorf("settle raise of %s: %w", f.Target, err))
+			}
+			continue
 		}
 		if e, ok := existing[w.Name]; ok && e.ActualUSD >= threshold {
 			continue // still over by the budget's own figure
@@ -202,6 +230,12 @@ func (g *Guard) liftRaised(ctx context.Context, want []BudgetSpec, existing map[
 		}
 		_ = g.State.MarkReported(ctx, reportedLiftCheck, w.Name, now)
 		if actual >= threshold {
+			// Not enough: settled, so a later drop in spend, such as a new
+			// period, doesn't count as this raise (D1).
+			if err := g.State.SettleFrozen(ctx, f.Target, threshold); err != nil {
+				errs = append(errs, fmt.Errorf("settle raise of %s: %w", f.Target, err))
+			}
+			_ = g.State.ClearReported(ctx, reportedLiftCheck, w.Name)
 			continue
 		}
 		_ = g.State.ClearReported(ctx, reportedLiftCheck, w.Name)

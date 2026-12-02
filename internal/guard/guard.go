@@ -50,6 +50,9 @@ type Alerter interface {
 type State struct {
 	// AppliedVersion is the last version applied in full. 0 means none.
 	AppliedVersion int64 `json:"applied_version"`
+	// AppliedAt is when AppliedVersion was applied. Zero in state written
+	// before fix-stale-raise-lift, which reads as before any period start.
+	AppliedAt time.Time `json:"applied_at,omitempty"`
 	// Effective is the config in force: the applied version, plus the
 	// tightening parts of a pending loosening version.
 	Effective *config.Resolved `json:"effective,omitempty"`
@@ -114,6 +117,10 @@ type StateStore interface {
 	Load(ctx context.Context) (*State, error)
 	Save(ctx context.Context, s *State) error
 	MarkFrozen(ctx context.Context, f Frozen) error
+	// SettleFrozen sets a recorded freeze's threshold to one a raise was
+	// checked against and found not enough (fix-stale-raise-lift D1). It does
+	// nothing when the target has no freeze record.
+	SettleFrozen(ctx context.Context, t config.Target, thresholdUSD float64) error
 	ClearFrozen(ctx context.Context, t config.Target) error
 	ListFrozen(ctx context.Context) ([]Frozen, error)
 	// Reported returns the accounts already reported for a kind

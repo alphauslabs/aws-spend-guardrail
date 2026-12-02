@@ -14,7 +14,7 @@
 
 ## 3. Live check
 
-- [ ] 3.1 On e2e, deploy this build; after 2026-12-01, confirm e2estandard03 (`stay_frozen`, frozen since 2026-11-13) is still frozen, and whether a `freeze_carried` with `reason: period_reset` was recorded (it was, if AWS resets at a new period)
+- [x] 3.1 On e2e, deploy this build; after 2026-12-01, confirm e2estandard03 (`stay_frozen`, frozen since 2026-11-13) is still frozen, and whether a `freeze_carried` with `reason: period_reset` was recorded (it was, if AWS resets at a new period). Observed 2026-12-01: AWS did reset the action at the first December recalculation (14:34:38 UTC) and detached the policy, but the next run (14:37:08) lifted the freeze through the raise check (a November raise from 7.00 to 7.20 USD, judged against December's 0.19 USD) before the carry ran, so no `freeze_carried` was recorded and the account didn't stay frozen. Cause and fix: `fix-stale-raise-lift`, which also records the AWS fact in `docs/aws-facts.md` (a manual action is not reset).
 
 ## Workflow follow-up
 
