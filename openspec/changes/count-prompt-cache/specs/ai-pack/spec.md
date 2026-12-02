@@ -3,11 +3,18 @@
 ## ADDED Requirements
 
 ### Requirement: Prompt-cache tokens are priced
-The price tables SHALL hold each model's prompt-cache read and write rates per 1,000 tokens, per region and service tier, from the AWS Price List, and a manual or config price MAY set them. Where several cache write rates are listed for a model, such as different cache durations, the highest SHALL be used. Merging tables SHALL take the higher cache rate, as for input and output.
+The price tables SHALL hold each model's prompt-cache read and write rates per 1,000 tokens, per region and service tier, from the AWS Price List, and a manual or config price MAY set them. Merging tables SHALL take the higher cache rate, as for input and output.
 
 #### Scenario: A model with listed cache rates
 - **WHEN** the Price List lists a model's cache read at 0.0005 and cache write at 0.00625 USD per 1,000 tokens in a region
 - **THEN** cache tokens of that model in that region are priced at those rates
+
+### Requirement: Cache writes are priced at the shortest cache duration
+Where the Price List lists a model's cache writes for several cache durations, the rate of the shortest duration listed SHALL be used, a usage type naming no duration being the default 5 minutes. Writes of a longer duration are then estimated low within the day, and the monthly correction raises the month total to the bill.
+
+#### Scenario: Writes listed for two cache durations
+- **WHEN** the Price List lists a model's 5-minute cache write at 0.0055 and its 1-hour cache write at 0.0088 USD per 1,000 tokens in a region
+- **THEN** its cache writes in that region are priced at 0.0055
 
 ### Requirement: A model without cache rates is priced high
 A model with no cache rate SHALL be priced at its input rate for cache reads and at 1.25 times its input rate for cache writes.

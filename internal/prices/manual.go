@@ -16,22 +16,25 @@ import (
 // (add-manual-price-overrides D3): the operator's price as given, and the
 // version that set it.
 type ManualPrice struct {
-	InputPer1K   float64 `json:"input_per_1k"`
-	OutputPer1K  float64 `json:"output_per_1k"`
-	SetInVersion int64   `json:"set_in_version"`
+	InputPer1K      float64 `json:"input_per_1k"`
+	OutputPer1K     float64 `json:"output_per_1k"`
+	CacheReadPer1K  float64 `json:"cache_read_per_1k,omitempty"`
+	CacheWritePer1K float64 `json:"cache_write_per_1k,omitempty"`
+	SetInVersion    int64   `json:"set_in_version"`
 }
 
 // Price returns the manual price without its version.
 func (m ManualPrice) Price() config.ModelPrice {
-	return config.ModelPrice{InputPer1K: m.InputPer1K, OutputPer1K: m.OutputPer1K}
+	return config.ModelPrice{InputPer1K: m.InputPer1K, OutputPer1K: m.OutputPer1K, CacheReadPer1K: m.CacheReadPer1K, CacheWritePer1K: m.CacheWritePer1K}
 }
 
 // ManualNote is the line added to Basis when a table has manual prices.
 const ManualNote = " Some prices were set by hand; see manual."
 
 // ReadManual reads and validates a manual price file (design D1):
-// {"models": {"<model id>": {"input_per_1k": N, "output_per_1k": N}}}, no
-// other fields, both prices above zero, ids normalized like the AI pack's, and
+// {"models": {"<model id>": {"input_per_1k": N, "output_per_1k": N}}}, with
+// optional cache_read_per_1k and cache_write_per_1k, no other fields, input
+// and output above zero, cache prices not negative, ids normalized like the AI pack's, and
 // no model twice after normalizing.
 func ReadManual(raw []byte) (map[string]config.ModelPrice, error) {
 	var f struct {
@@ -69,6 +72,9 @@ func ReadManual(raw []byte) (map[string]config.ModelPrice, error) {
 		if p.OutputPer1K <= 0 {
 			probs = append(probs, fmt.Sprintf("%s: output_per_1k must be above zero", id))
 		}
+		if p.CacheReadPer1K < 0 || p.CacheWritePer1K < 0 {
+			probs = append(probs, fmt.Sprintf("%s: cache prices must not be negative", id))
+		}
 		if prev, dup := from[key]; dup {
 			probs = append(probs, fmt.Sprintf("%s and %s are the same model (%s)", prev, id, key))
 			continue
@@ -83,7 +89,7 @@ func ReadManual(raw []byte) (map[string]config.ModelPrice, error) {
 }
 
 // MergeManual publishes a built table with manual prices (design D2): a model
-// the build priced gets the higher of the two prices for input and output
+// the build priced gets the higher of the two prices for each rate
 // separately, and one it didn't is added. It returns a new table recording
 // the manual prices; t is unchanged.
 func MergeManual(t *Table, manual map[string]ManualPrice) *Table {
@@ -105,7 +111,7 @@ func MergeManual(t *Table, manual map[string]ManualPrice) *Table {
 			out.Models[id] = m.Price()
 			continue
 		}
-		out.Models[id] = config.ModelPrice{InputPer1K: max(b.InputPer1K, m.InputPer1K), OutputPer1K: max(b.OutputPer1K, m.OutputPer1K)}
+		out.Models[id] = b.Max(m.Price())
 	}
 	out.Basis += ManualNote
 	return &out

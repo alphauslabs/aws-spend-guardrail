@@ -62,7 +62,9 @@
             "required": ["input_per_1k", "output_per_1k"],
             "properties": {
               "input_per_1k": { "type": "number", "minimum": 0 },
-              "output_per_1k": { "type": "number", "minimum": 0 }
+              "output_per_1k": { "type": "number", "minimum": 0 },
+              "cache_read_per_1k": { "description": "Prompt-cache read rate. When absent, cache reads are priced at the input rate.", "type": "number", "minimum": 0 },
+              "cache_write_per_1k": { "description": "Prompt-cache write rate. When absent, cache writes are priced at 1.25 times the input rate.", "type": "number", "minimum": 0 }
             }
           }
         },

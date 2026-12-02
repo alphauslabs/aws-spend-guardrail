@@ -164,7 +164,7 @@ func (g *Guard) aiSnapshot(ctx context.Context, cfg *config.ResolvedAI) (map[str
 	}
 	// Mantle regions and whether their usage can be read, and the accounts
 	// reported as not linked.
-	if len(g.Fast.MantleRegions) > 0 {
+	if len(g.Fast.MetricRegions) > 0 {
 		var ms struct {
 			Failing map[string]string `json:"failing"`
 		}
@@ -172,10 +172,14 @@ func (g *Guard) aiSnapshot(ctx context.Context, cfg *config.ResolvedAI) (map[str
 			return nil, fmt.Errorf("read mantle status: %w", err)
 		}
 		regions := []map[string]any{}
-		for _, r := range g.Fast.MantleRegions {
-			entry := map[string]any{"region": r, "read": true}
+		for _, r := range g.Fast.MetricRegions {
+			entry := map[string]any{"region": r, "read": true, "cache_read": true}
 			if e, failing := ms.Failing[r]; failing {
 				entry["read"], entry["error"] = false, e
+			}
+			// Prompt-cache metrics, read apart from mantle's (count-prompt-cache D2).
+			if e, failing := ms.Failing["cache:"+r]; failing {
+				entry["cache_read"], entry["cache_error"] = false, e
 			}
 			regions = append(regions, entry)
 		}
@@ -338,6 +342,7 @@ func (g *Guard) heartbeatDetail(ctx context.Context, st *State, snap map[string]
 	// Outside the snapshot, so extract progress alone never writes a change
 	// heartbeat (add-daily-cost-extract D7).
 	hb["cost_extract"] = g.extractStatus(ctx)
+	g.addAIMonth(ctx, snap)
 	for k, v := range snap {
 		hb[k] = v
 	}

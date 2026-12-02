@@ -24,15 +24,17 @@ type Store struct {
 	minutes map[string]float64 // pack/account/YYYYMMDDHHMM
 	days    map[string]float64 // pack/account/YYYYMMDD
 	months  map[string]float64 // pack/account/YYYYMM
-	hours   map[string]*activity.Summary
-	cuts    map[string]activity.Cutoff
-	meta    map[string][]byte
+	// monthVals are the month counters' other values: pack/account/YYYYMM/name.
+	monthVals map[string]float64
+	hours     map[string]*activity.Summary
+	cuts      map[string]activity.Cutoff
+	meta      map[string][]byte
 	// FailUsage makes AddUsage fail, as when the role can't write the table.
 	FailUsage bool
 }
 
 func NewStore() *Store {
-	return &Store{minutes: map[string]float64{}, days: map[string]float64{}, months: map[string]float64{},
+	return &Store{minutes: map[string]float64{}, days: map[string]float64{}, months: map[string]float64{}, monthVals: map[string]float64{},
 		hours: map[string]*activity.Summary{}, cuts: map[string]activity.Cutoff{}, meta: map[string][]byte{}}
 }
 
@@ -46,6 +48,9 @@ func (s *Store) AddUsage(_ context.Context, pack string, u activity.Usage) error
 	s.minutes[pack+"/"+u.Account+"/"+t.Format("200601021504")] += u.USD
 	s.days[pack+"/"+u.Account+"/"+t.Format("20060102")] += u.USD
 	s.months[pack+"/"+u.Account+"/"+t.Format("200601")] += u.USD
+	if u.CacheUSD > 0 {
+		s.monthVals[pack+"/"+u.Account+"/"+t.Format("200601")+"/cache_usd"] += u.CacheUSD
+	}
 	k := pack + "/" + t.Format("2006010215") + "/" + u.Account + "/" + u.Model
 	h := s.hours[k]
 	if h == nil {
@@ -57,6 +62,39 @@ func (s *Store) AddUsage(_ context.Context, pack string, u activity.Usage) error
 	h.Out += u.Out
 	h.USD += u.USD
 	return nil
+}
+
+func (s *Store) AddMonth(_ context.Context, pack, account string, at time.Time, vals map[string]float64) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.FailUsage {
+		return errors.New("add to month: AccessDeniedException: not authorized to perform: dynamodb:UpdateItem")
+	}
+	k := pack + "/" + account + "/" + at.UTC().Format("200601")
+	for n, v := range vals {
+		if n == "usd" {
+			s.months[k] += v
+		} else {
+			s.monthVals[k+"/"+n] += v
+		}
+	}
+	return nil
+}
+
+func (s *Store) Month(_ context.Context, pack, account string, at time.Time) (map[string]float64, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	k := pack + "/" + account + "/" + at.UTC().Format("200601")
+	out := map[string]float64{}
+	if v := s.months[k]; v != 0 {
+		out["usd"] = v
+	}
+	for _, n := range []string{"cache_usd", "corrected_usd"} {
+		if v := s.monthVals[k+"/"+n]; v != 0 {
+			out[n] = v
+		}
+	}
+	return out, nil
 }
 
 func (s *Store) Totals(_ context.Context, pack, account string, now time.Time) (activity.Totals, error) {

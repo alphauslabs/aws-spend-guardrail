@@ -18,7 +18,7 @@ Metadata:
       - Label: { default: Account coverage }
         Parameters: [ReactToAccountEvents]
       - Label: { default: AI guard (optional) }
-        Parameters: [EnableAIGuard, TrailBucket, TrailPrefix, TrailKmsKeyArn, MantleRegions]
+        Parameters: [EnableAIGuard, TrailBucket, TrailPrefix, TrailKmsKeyArn, MetricRegions]
       - Label: { default: Shared price publishing (optional; one payer org per enterprise) }
         Parameters: [PublishSharedPrices, PricePublisherSecretArn]
       - Label: { default: Daily cost extract (optional) }
@@ -101,11 +101,11 @@ Parameters:
     Default: ""
     AllowedPattern: "^(arn:aws[a-z-]*:kms:[a-z0-9-]+:[0-9]{12}:key/[A-Za-z0-9-]+)?$"
     Description: KMS key the trail encrypts its files with, if any. A key in another account must also allow this stack's guard role to decrypt (see docs/ai-guard.md).
-  MantleRegions:
+  MetricRegions:
     Type: String
     Default: ""
     AllowedPattern: "^([a-z]{2}(-[a-z]+)+-[0-9](,[a-z]{2}(-[a-z]+)+-[0-9])*)?$"
-    Description: Regions whose bedrock-mantle usage the AI guard counts, comma-separated (for example us-east-1,us-west-2). Each needs a CloudWatch observability sink in this account that member accounts link their metrics to (see docs/ai-guard.md). Empty, mantle usage is not counted.
+    Description: Regions whose Bedrock usage metrics (bedrock-mantle usage, and the prompt-cache tokens of runtime calls) the AI guard reads, comma-separated (for example us-east-1,us-west-2). Each needs a CloudWatch observability sink in this account that member accounts link their metrics to (see docs/ai-guard.md). Empty, mantle usage is not counted, and prompt-cache tokens are counted only from the bill, about a day late.
   PublishSharedPrices:
     Type: String
     Default: "false"
@@ -1014,7 +1014,7 @@ Resources:
           AI_POLICY_ID: !If [AIGuard, !GetAtt AIDenyPolicy.Id, ""]
           AI_BLOCK_POLICY_ID: !If [AIGuard, !GetAtt AIBlockPolicy.Id, ""]
           TRAIL_BUCKET: !If [AIGuard, !Ref TrailBucket, ""]
-          MANTLE_REGIONS: !If [AIGuard, !Ref MantleRegions, ""]
+          METRIC_REGIONS: !If [AIGuard, !Ref MetricRegions, ""]
           PRICE_PUBLISHER_SECRET_ARN: !If [PricePublishing, !Ref PricePublisherSecretArn, ""]
           EXPORT_DAILY_COSTS: !Ref ExportDailyCosts
           TRAIL_PREFIX: !Ref TrailPrefix
@@ -1027,7 +1027,7 @@ Resources:
           GUARD_VERSION: !Ref GuardVersion
           # Bump with MinTemplateRevision (internal/guard/deployment.go) when the
           # code needs something older templates lack (add-guard-upgrades D2).
-          TEMPLATE_REVISION: "10"
+          TEMPLATE_REVISION: "11"
 
   NotifySubscription:
     Type: AWS::SNS::Subscription

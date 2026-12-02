@@ -10,8 +10,9 @@ import (
 // guard/template.yaml, whenever the code needs a template resource,
 // permission, parameter, or environment variable older templates lack, or
 // a stack must take a template change (revision 9: the one-guard claim,
-// refuse-second-guard; revision 10: ExportDailyCosts, add-daily-cost-extract).
-const MinTemplateRevision = 10
+// refuse-second-guard; revision 10: ExportDailyCosts, add-daily-cost-extract;
+// revision 11: MantleRegions renamed MetricRegions, count-prompt-cache).
+const MinTemplateRevision = 11
 
 // kindDeployment keys the deployment mismatches already alerted, one per pair
 // of values, in the reported store.

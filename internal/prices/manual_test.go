@@ -72,3 +72,28 @@ func TestPriceOfReadsAsDecimals(t *testing.T) {
 		t.Errorf("PriceOf = %q", got)
 	}
 }
+
+// Cache rates merge like input and output: the higher of each, and a manual
+// file may set them (count-prompt-cache D1).
+func TestMergeManualCacheRates(t *testing.T) {
+	built := &Table{Models: map[string]config.ModelPrice{
+		"anthropic.claude-opus-5-5": {InputPer1K: 0.005, OutputPer1K: 0.025, CacheReadPer1K: 0.0005, CacheWritePer1K: 0.01},
+	}}
+	got := MergeManual(built, map[string]ManualPrice{
+		"anthropic.claude-opus-5-5": {InputPer1K: 0.005, OutputPer1K: 0.025, CacheReadPer1K: 0.001, SetInVersion: 3},
+	})
+	want := config.ModelPrice{InputPer1K: 0.005, OutputPer1K: 0.025, CacheReadPer1K: 0.001, CacheWritePer1K: 0.01}
+	if got.Models["anthropic.claude-opus-5-5"] != want {
+		t.Errorf("merged %+v, want %+v", got.Models["anthropic.claude-opus-5-5"], want)
+	}
+	m, err := ReadManual([]byte(`{"models":{"acme.m":{"input_per_1k":1,"output_per_1k":2,"cache_read_per_1k":0.1,"cache_write_per_1k":1.25}}}`))
+	if err != nil || m["acme.m"].CacheWritePer1K != 1.25 {
+		t.Fatalf("read %+v, %v", m, err)
+	}
+	if _, err := ReadManual([]byte(`{"models":{"acme.m":{"input_per_1k":1,"output_per_1k":2,"cache_read_per_1k":-1}}}`)); err == nil {
+		t.Error("a negative cache price must be refused")
+	}
+	if d := Diff(map[string]PriceOf{"m": {In: 1, Out: 2}}, map[string]PriceOf{"m": {In: 1, Out: 2, CacheRead: 0.1}}); len(d) != 1 || d[0].Kind != "raised" || !strings.Contains(d[0].To, "cache read 0.1") {
+		t.Errorf("a cache rate added must read as raised: %+v", d)
+	}
+}

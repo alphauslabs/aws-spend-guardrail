@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"math"
 	"strings"
 	"testing"
 )
@@ -67,6 +68,8 @@ func TestAIValidation(t *testing.T) {
 		{`{"scopes":[{"ou_id":"r-ab12"}]}`, "ai.scopes[0].ou_id", "organization root"},
 		{`{"prices":{"amazon.nova-micro-v1:0":{"input_per_1k":0.1}}}`, "ai.prices.amazon.nova-micro-v1:0.output_per_1k", "is required"},
 		{`{"prices":{"m":{"input_per_1k":-0.1,"output_per_1k":0.1}}}`, "ai.prices.m.input_per_1k", "must not be negative"},
+		{`{"prices":{"m":{"input_per_1k":0.1,"output_per_1k":0.1,"cache_read_per_1k":-1}}}`, "ai.prices.m.cache_read_per_1k", "must not be negative"},
+		{`{"prices":{"m":{"input_per_1k":0.1,"output_per_1k":0.1,"cache_hit_per_1k":1}}}`, "ai.prices.m.cache_hit_per_1k", "unknown field"},
 		{`{"lifts":["ai:1111:x"]}`, "ai.lifts[0]", "cutoff id"},
 		{`{"regions":["useast1"]}`, "ai.regions[0]", "AWS region"},
 		{`{"api_key_callers":["bob"]}`, "ai.api_key_callers[0]", "IAM user or role ARN"},
@@ -127,5 +130,27 @@ func TestUnmeasuredCallsSetting(t *testing.T) {
 	_, err := parse(`{"unmeasured_calls":"count"}`)
 	if err == nil || !strings.Contains(err.Error(), "ai.unmeasured_calls") || !strings.Contains(err.Error(), `"cutoff" (the default) or "allow"`) {
 		t.Fatalf("bad value: %v", err)
+	}
+}
+
+func TestCacheRateFallback(t *testing.T) {
+	var p ModelPrice
+	if err := json.Unmarshal([]byte(`{"input_per_1k":0.003,"output_per_1k":0.015}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.CacheRead() != 0.003 || math.Abs(p.CacheWrite()-0.00375) > 1e-12 {
+		t.Fatalf("fallback: read %v write %v, want 0.003 and 0.00375", p.CacheRead(), p.CacheWrite())
+	}
+	out, _ := json.Marshal(p)
+	if string(out) != `{"input_per_1k":0.003,"output_per_1k":0.015}` {
+		t.Fatalf("a price without cache rates re-encodes as %s", out)
+	}
+	p.CacheReadPer1K, p.CacheWritePer1K = 0.0005, 0.00625
+	if p.CacheRead() != 0.0005 || p.CacheWrite() != 0.00625 {
+		t.Fatalf("listed: read %v write %v", p.CacheRead(), p.CacheWrite())
+	}
+	m := ModelPrice{InputPer1K: 0.004, CacheWritePer1K: 0.001}.Max(p)
+	if m != (ModelPrice{InputPer1K: 0.004, OutputPer1K: 0.015, CacheReadPer1K: 0.0005, CacheWritePer1K: 0.00625}) {
+		t.Fatalf("Max = %+v", m)
 	}
 }

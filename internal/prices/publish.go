@@ -81,6 +81,7 @@ type PublishResult struct {
 	Regions       int                    // regions published
 	FirstRegional bool                   // the latest version had no regional chunks (add-regional-prices D8)
 	FirstTiers    bool                   // the latest version had no tier prices (add-tier-pricing D6)
+	FirstCache    bool                   // the latest version had no prompt-cache prices (count-prompt-cache D1)
 	ChunksChanged bool                   // some chunk differs from the latest version's
 	ManualChanged bool                   // the manual prices differ from the latest version's
 	Note          string                 // the version note, with automatic drops
@@ -141,7 +142,7 @@ func Publish(ctx context.Context, s Store, built *Built, unmatched []Unmatched, 
 		if m, ok := manual[id]; ok && m.Price() == p {
 			continue // unchanged: keeps the version that set it
 		}
-		manual[id] = ManualPrice{InputPer1K: p.InputPer1K, OutputPer1K: p.OutputPer1K, SetInVersion: next}
+		manual[id] = ManualPrice{InputPer1K: p.InputPer1K, OutputPer1K: p.OutputPer1K, CacheReadPer1K: p.CacheReadPer1K, CacheWritePer1K: p.CacheWritePer1K, SetInVersion: next}
 	}
 	for _, d := range o.Drop {
 		id := ai.ModelKey(d)
@@ -184,6 +185,10 @@ func Publish(ctx context.Context, s Store, built *Built, unmatched []Unmatched, 
 	if r.FirstTiers {
 		note = strings.TrimSpace(note + " First version with service tier prices (flex, priority, and ultrafast), so each is listed as added.")
 	}
+	r.FirstCache = latest != nil && !hasCache(current) && hasCache(chunks)
+	if r.FirstCache {
+		note = strings.TrimSpace(note + " First version with prompt-cache read and write prices, so each model that has them is listed as raised.")
+	}
 	r.Note = strings.TrimSpace(note + " " + strings.Join(auto, " "))
 	r.ManualChanged = !sameManual(prev, manual)
 	r.Manual = manual
@@ -212,7 +217,7 @@ func Publish(ctx context.Context, s Store, built *Built, unmatched []Unmatched, 
 		c.Factor = math.Round(c.factor()*10) / 10
 		// Name the usage types only when the build set the price shown, not a
 		// manual price. Tier prices don't keep their usage types.
-		if p, ok := built.Table.Regions[c.Region][c.Model]; ok && c.Tier == "" && p.InputPer1K == c.to.In && p.OutputPer1K == c.to.Out {
+		if p, ok := built.Table.Regions[c.Region][c.Model]; ok && c.Tier == "" && priceOf(p) == c.to {
 			c.Usage = built.Sources[c.Region][c.Model]
 		}
 	}
@@ -310,6 +315,27 @@ func hasTiers(chunks map[string]*Table) bool {
 	return false
 }
 
+// hasCache reports whether any chunk prices prompt-cache tokens
+// (count-prompt-cache D1).
+func hasCache(chunks map[string]*Table) bool {
+	cached := func(p config.ModelPrice) bool { return p.CacheReadPer1K > 0 || p.CacheWritePer1K > 0 }
+	for _, c := range chunks {
+		for _, p := range c.Models {
+			if cached(p) {
+				return true
+			}
+		}
+		for _, tiers := range c.Tiers {
+			for _, p := range tiers {
+				if cached(p) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // changedChunks reports whether a version's chunks differ from the latest's.
 // The Price List's publication date is left out: AWS restamps it about daily
 // without changing a price, and a version that changes nothing else would
@@ -352,7 +378,7 @@ func (b *Built) coversEverywhere(id string, m config.ModelPrice) bool {
 	}
 	for region := range regions {
 		p, ok := b.Table.Regions[region][id]
-		if !ok || p.InputPer1K < m.InputPer1K || p.OutputPer1K < m.OutputPer1K {
+		if !ok || !p.Covers(m) {
 			return false
 		}
 	}
@@ -371,8 +397,7 @@ func (b *Built) listRange(id string) (lo, hi config.ModelPrice, listed bool) {
 			lo, hi, listed = p, p, true
 			continue
 		}
-		lo = config.ModelPrice{InputPer1K: min(lo.InputPer1K, p.InputPer1K), OutputPer1K: min(lo.OutputPer1K, p.OutputPer1K)}
-		hi = config.ModelPrice{InputPer1K: max(hi.InputPer1K, p.InputPer1K), OutputPer1K: max(hi.OutputPer1K, p.OutputPer1K)}
+		lo, hi = lo.Min(p), hi.Max(p)
 	}
 	return lo, hi, listed
 }
@@ -387,7 +412,9 @@ func releasePrices(t *ai.Table, id string) bool {
 	return false
 }
 
-func priceOf(p config.ModelPrice) PriceOf { return PriceOf{In: p.InputPer1K, Out: p.OutputPer1K} }
+func priceOf(p config.ModelPrice) PriceOf {
+	return PriceOf{In: p.InputPer1K, Out: p.OutputPer1K, CacheRead: p.CacheReadPer1K, CacheWrite: p.CacheWritePer1K}
+}
 
 // higherSides names the sides on which a is above b: "input", "output",
 // "input and output", or "".

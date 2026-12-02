@@ -267,13 +267,13 @@ func Diff(old, new map[string]PriceOf) []Change {
 		switch {
 		case !ok:
 			add(id, "added", PriceOf{}, n, false, true)
-		case n.In > o.In || n.Out > o.Out:
-			if n.In < o.In || n.Out < o.Out {
+		case n.above(o):
+			if o.above(n) {
 				add(id, "changed", o, n, true, true)
 			} else {
 				add(id, "raised", o, n, true, true)
 			}
-		case n.In < o.In || n.Out < o.Out:
+		case o.above(n):
 			add(id, "lowered", o, n, true, true)
 		}
 	}
@@ -347,11 +347,21 @@ func (c Change) Where() string {
 	return ""
 }
 
-// PriceOf is a model's input and output price per 1,000 tokens.
-type PriceOf struct{ In, Out float64 }
+// PriceOf is a model's input, output, and prompt-cache read and write prices
+// per 1,000 tokens; a cache price is zero when none is listed.
+type PriceOf struct{ In, Out, CacheRead, CacheWrite float64 }
 
 func (p PriceOf) String() string {
-	return fmt.Sprintf("in %s / out %s per 1k", config.Decimal(p.In), config.Decimal(p.Out))
+	s := fmt.Sprintf("in %s / out %s", config.Decimal(p.In), config.Decimal(p.Out))
+	if p.CacheRead > 0 || p.CacheWrite > 0 {
+		s += fmt.Sprintf(" / cache read %s / cache write %s", config.Decimal(p.CacheRead), config.Decimal(p.CacheWrite))
+	}
+	return s + " per 1k"
+}
+
+// above reports whether any of p's prices is above o's.
+func (p PriceOf) above(o PriceOf) bool {
+	return p.In > o.In || p.Out > o.Out || p.CacheRead > o.CacheRead || p.CacheWrite > o.CacheWrite
 }
 
 // Of converts a table's models for Diff.
@@ -361,7 +371,7 @@ func Of(t *Table) map[string]PriceOf {
 		return out
 	}
 	for id, p := range t.Models {
-		out[id] = PriceOf{In: p.InputPer1K, Out: p.OutputPer1K}
+		out[id] = priceOf(p)
 	}
 	return out
 }
@@ -379,7 +389,7 @@ func OfTiers(t *Table) map[string]PriceOf {
 	}
 	for id, tiers := range t.Tiers {
 		for tier, p := range tiers {
-			out[id+tierSep+tier] = PriceOf{In: p.InputPer1K, Out: p.OutputPer1K}
+			out[id+tierSep+tier] = priceOf(p)
 		}
 	}
 	return out

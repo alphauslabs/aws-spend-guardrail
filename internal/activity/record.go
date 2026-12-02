@@ -54,6 +54,11 @@ type Record struct {
 	// and a minute's growth in inferences for mantle usage read from metrics
 	// (add-mantle-usage D1).
 	Calls int64
+	// CacheReadTokens and CacheWriteTokens are a minute's growth in an
+	// account and model's prompt-cache tokens, for a record read from
+	// Bedrock runtime metrics (count-prompt-cache D2). The trail records none.
+	CacheReadTokens  int64
+	CacheWriteTokens int64
 }
 
 // The CloudTrail event categories the guard tells apart.

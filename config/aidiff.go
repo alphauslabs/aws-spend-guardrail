@@ -100,7 +100,7 @@ func aiChanges(applied, desired *ResolvedAI) []Change {
 		dp, inD := d.Prices[m]
 		switch {
 		case inA && inD && ap == dp:
-		case inA && inD && dp.InputPer1K >= ap.InputPer1K && dp.OutputPer1K >= ap.OutputPer1K:
+		case inA && inD && dp.Covers(ap):
 			add(Target{}, FieldAIPrice, m+" "+priceText(ap), m+" "+priceText(dp), Tightening)
 		case inA && inD:
 			add(Target{}, FieldAIPrice, m+" "+priceText(ap), m+" "+priceText(dp), Loosening)
@@ -220,7 +220,7 @@ func stricterAI(applied, desired *ResolvedAI) *ResolvedAI {
 			out.Prices = map[string]ModelPrice{}
 		}
 		if inD {
-			ap = ModelPrice{InputPer1K: max(ap.InputPer1K, dp.InputPer1K), OutputPer1K: max(ap.OutputPer1K, dp.OutputPer1K)}
+			ap = ap.Max(dp)
 		}
 		out.Prices[m] = ap
 	}
@@ -331,7 +331,11 @@ func capText(v float64) string {
 }
 
 func priceText(p ModelPrice) string {
-	return fmt.Sprintf("in %s/out %s per 1k", Decimal(p.InputPer1K), Decimal(p.OutputPer1K))
+	s := fmt.Sprintf("in %s/out %s", Decimal(p.InputPer1K), Decimal(p.OutputPer1K))
+	if p.CacheReadPer1K > 0 || p.CacheWritePer1K > 0 {
+		s += fmt.Sprintf("/cache read %s/cache write %s", Decimal(p.CacheRead()), Decimal(p.CacheWrite()))
+	}
+	return s + " per 1k"
 }
 
 // Decimal writes a price as a plain decimal, never in exponent form:

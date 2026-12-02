@@ -83,7 +83,7 @@ The optional `ai` section configures the [AI guard](ai-guard.md). It has no effe
 | `models` | Models allowed, by model id, inference profile id, or ARN. Absent: any model the price table knows. An empty list allows none. |
 | `regions` | Regions allowed for Bedrock calls. Absent: any region. |
 | `api_key_callers` | IAM users or roles that may use Bedrock API keys. Absent: nobody. A role covers its sessions. |
-| `prices` | Per-model prices in USD per 1,000 tokens, overriding the shipped table or adding a model to it. |
+| `prices` | Per-model prices in USD per 1,000 tokens, overriding the shipped table or adding a model to it: `input_per_1k` and `output_per_1k`, and optionally `cache_read_per_1k` and `cache_write_per_1k` for prompt-cache tokens. Without cache prices, cache reads are priced at the input price and writes at 1.25 times it. A lower or removed cache price is a loosening, like a lower input or output price. |
 | `lifts` | Cutoff ids to lift. |
 | `unknown_models` | How a call to a model with no price is treated: `cutoff` (the default) cuts off the account; `count` counts the call against the account's caps at the highest price the guard knows. See [AI guard](ai-guard.md#models-with-no-price). |
 | `unmeasured_calls` | How a call the trail records without token counts, such as a streamed Chat Completions call, is treated: `cutoff` (the default) cuts off the account; `allow` counts it as a call at $0 and reports it once. See [AI guard](ai-guard.md#calls-the-guard-cant-measure). |

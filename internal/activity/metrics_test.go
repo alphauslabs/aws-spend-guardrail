@@ -176,3 +176,114 @@ func TestMantleWindow(t *testing.T) {
 		t.Fatalf("a minute older than the window was counted: %d", calls)
 	}
 }
+
+// cachePack prices prompt-cache records at $1 per 1,000 cache reads and $2
+// per 1,000 cache writes.
+type cachePack struct{}
+
+func (cachePack) Wants(r activity.Record) bool { return r.EventSource == activity.CacheSource }
+func (cachePack) Evaluate(r activity.Record) (*activity.Usage, *activity.Hit) {
+	usd := float64(r.CacheReadTokens)/1000 + float64(r.CacheWriteTokens)/1000*2
+	return &activity.Usage{Account: r.Account, Time: r.EventTime, Model: r.ModelID, Region: r.Region,
+		CacheRead: r.CacheReadTokens, CacheWrite: r.CacheWriteTokens, USD: usd, CacheUSD: usd}, nil
+}
+
+func newCacheWorld(t *testing.T) *mantleWorld {
+	w := &mantleWorld{world: newWorld(t), src: &fakeMetrics{}}
+	w.now = w.now.Add(30 * time.Minute) // minute 30: a cache read minute
+	w.e.Metrics = []*activity.MetricsReader{{Region: "ap-northeast-1", Source: w.src, Store: w.store, Kind: activity.MetricsCache, Every: activity.CacheEvery}}
+	return w
+}
+
+func (w *mantleWorld) cacheTick() error {
+	return w.e.Tick(context.Background(), []activity.PackRun{{Name: "ai", Pack: cachePack{}, PolicyID: "p-ai", Lifts: map[string]bool{},
+		CapsFor: func(a string) (activity.Caps, bool) { c, ok := w.caps[a]; return c, ok }}})
+}
+
+func (w *mantleWorld) month(t *testing.T) float64 {
+	t.Helper()
+	tot, err := w.store.Totals(context.Background(), "ai", acct1, w.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tot.Month
+}
+
+// The cache reader reads every fifth minute, and counts a minute read up to
+// three times once, plus any later growth (count-prompt-cache D2).
+func TestCacheMinuteCountsOnce(t *testing.T) {
+	w := newCacheWorld(t)
+	minute := w.now.Add(-2 * time.Minute).Truncate(time.Minute)
+	w.src.points = []activity.MetricPoint{{Account: acct1, Model: "global.anthropic.claude-opus-5-5", Minute: minute, CacheRead: 400000, CacheWrite: 60000}}
+	if err := w.cacheTick(); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.month(t); got != 520 {
+		t.Fatalf("first read: %v USD, want 520", got)
+	}
+	for i := 1; i <= 4; i++ { // minutes 31 to 34: no read
+		w.now = w.now.Add(time.Minute)
+		if err := w.cacheTick(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w.src.reads != 1 {
+		t.Fatalf("read %d times in 5 minutes, want 1", w.src.reads)
+	}
+	w.src.points[0].CacheRead = 500000 // a late update of the same minute
+	w.now = w.now.Add(time.Minute)     // minute 35
+	if err := w.cacheTick(); err != nil {
+		t.Fatal(err)
+	}
+	w.now = w.now.Add(5 * time.Minute) // minute 40: the third read
+	if err := w.cacheTick(); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.month(t); got != 620 || w.src.reads != 3 {
+		t.Fatalf("after three reads and growth: %v USD in %d reads, want 620 in 3", got, w.src.reads)
+	}
+	var mantle map[string]any
+	if found, _ := w.store.GetMeta(context.Background(), "mantle.ap-northeast-1", &mantle); found {
+		t.Error("the cache reader must keep its own state, not mantle's")
+	}
+}
+
+// Cache spend counts against the same caps: 60 USD of other spend and 150 USD
+// of cache tokens in a day trip a 200 USD daily cap (count-prompt-cache spec).
+func TestCacheSpendTripsTheDailyCap(t *testing.T) {
+	w := newCacheWorld(t)
+	w.caps[acct1] = activity.Caps{Daily: 200, Enforce: true}
+	if err := w.store.AddUsage(context.Background(), "ai", activity.Usage{Account: acct1, Time: w.now.Add(-3 * time.Hour), Model: "m", Calls: 1, USD: 60}); err != nil {
+		t.Fatal(err)
+	}
+	w.src.points = []activity.MetricPoint{{Account: acct1, Model: "m", Minute: w.now.Add(-time.Minute).Truncate(time.Minute), CacheRead: 150000}}
+	if err := w.cacheTick(); err != nil {
+		t.Fatal(err)
+	}
+	cuts, err := w.store.Cutoffs(context.Background(), "ai")
+	if err != nil || len(cuts) != 1 || cuts[0].Rule != "daily_cap" {
+		t.Fatalf("cutoffs %+v, %v", cuts, err)
+	}
+}
+
+// A region whose cache metrics can't be read alerts once, apart from mantle.
+func TestCacheRegionErrorAlertsOnce(t *testing.T) {
+	w := newCacheWorld(t)
+	w.src.err = errors.New("no sink")
+	for i := 0; i < 2; i++ {
+		if err := w.cacheTick(); err != nil {
+			t.Fatal(err)
+		}
+		w.now = w.now.Add(5 * time.Minute)
+	}
+	if got := strings.Join(w.alerts, "|"); got != "guardrail: prompt-cache spend in ap-northeast-1 not watched" {
+		t.Fatalf("alerts %q", got)
+	}
+	w.src.err = nil
+	if err := w.cacheTick(); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(w.alerts); n != 2 || w.alerts[1] != "guardrail: prompt-cache spend in ap-northeast-1 watched again" {
+		t.Fatalf("alerts %v", w.alerts)
+	}
+}

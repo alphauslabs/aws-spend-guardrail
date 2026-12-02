@@ -74,7 +74,7 @@ Within 5 minutes the guard pulls the config and creates one budget per scope. Wa
 | `TrailBucket` | empty | Bucket the organization trail writes to. Required with `EnableAIGuard=true`. |
 | `TrailPrefix` | empty | The trail's S3 key prefix, if it has one. |
 | `TrailKmsKeyArn` | empty | KMS key the trail encrypts its files with, if any. |
-| `MantleRegions` | empty | Regions whose `bedrock-mantle` usage the AI guard counts, comma-separated. Each needs an observability sink in the payer account; see [mantle calls](ai-guard.md#mantle-calls). |
+| `MetricRegions` | empty | Regions whose Bedrock usage metrics the AI guard reads, comma-separated: `bedrock-mantle` usage, and the prompt-cache tokens of runtime calls. Each needs an observability sink in the payer account that member accounts link to; see [mantle calls](ai-guard.md#mantle-calls) and [prompt caching](ai-guard.md#prompt-caching). Empty, mantle calls aren't counted, and cache tokens count only from the bill, about a day late. |
 | `PublishSharedPrices` | `false` | When `true`, the guard publishes the enterprise's shared AI prices daily ([publishing on a schedule](operating.md#publishing-on-a-schedule)). Turn it on in one payer org per enterprise. |
 | `PricePublisherSecretArn` | empty | Secret holding the price publisher key. Required when `PublishSharedPrices` is `true`. |
 | `ExportDailyCosts` | `false` | When `true`, the guard writes each account's daily cost to the payer org's Jennah inbox, for analysis such as the planned learning agent ([daily cost extract](operating.md#daily-cost-extract)). Off by default, because it sends spend data out of the payer account. |

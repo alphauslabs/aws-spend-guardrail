@@ -19,11 +19,19 @@ type FastPath struct {
 	Prices *ai.Table
 	// AIPolicyID is the AI deny SCP the stack created.
 	AIPolicyID string
-	// MantleRegions are the regions whose mantle usage is read; MantleLinks
-	// reports a region's sink and the accounts linked to it, for the daily
-	// check (add-mantle-usage D6).
-	MantleRegions []string
+	// MetricRegions are the regions whose mantle usage and prompt-cache
+	// tokens are read (count-prompt-cache D3); MantleLinks reports a region's
+	// sink and the accounts linked to it, for the daily check
+	// (add-mantle-usage D6).
+	MetricRegions []string
 	MantleLinks   func(ctx context.Context, region string) (sink string, linked map[string]bool, err error)
+	// BedrockCost reads each account's Bedrock cost from the start of from's
+	// day to the end of to's day, from Cost Explorer, for the daily
+	// correction (count-prompt-cache D4). Nil turns the correction off.
+	BedrockCost func(ctx context.Context, from, to time.Time) (map[string]BedrockBill, error)
+	// BedrockRegions reads the regions an account's Bedrock bill names over
+	// the same days, for the cache_unmeasured alert (count-prompt-cache D5).
+	BedrockRegions func(ctx context.Context, from, to time.Time, account string, services []string) ([]string, error)
 	// Ultrafast reads a region's ultrafast tokens per account and model for
 	// the UTC day starting at from, for the daily check (add-tier-pricing
 	// D10).

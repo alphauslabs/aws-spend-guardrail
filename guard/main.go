@@ -374,14 +374,17 @@ func fastPath(ctx context.Context, cfg aws.Config, orgs *organizations.Client, p
 		return nil, err
 	}
 	store := &awsx.ActivityStore{API: dynamodb.NewFromConfig(cfg), Table: env("STATE_TABLE")}
-	// Mantle usage, read from metrics shared with this account, per listed
-	// region (add-mantle-usage D2, D5).
-	mantleRegions := splitRegions(os.Getenv("MANTLE_REGIONS"))
+	// Mantle usage and prompt-cache tokens, read from metrics shared with
+	// this account, per listed region (add-mantle-usage D2, D5;
+	// count-prompt-cache D2, D3).
+	metricRegions := splitRegions(os.Getenv("METRIC_REGIONS"))
 	var metrics []*activity.MetricsReader
-	for _, r := range mantleRegions {
+	for _, r := range metricRegions {
 		cw := cloudwatch.NewFromConfig(cfg, func(o *cloudwatch.Options) { o.Region = r })
 		sinks := oam.NewFromConfig(cfg, func(o *oam.Options) { o.Region = r })
-		metrics = append(metrics, &activity.MetricsReader{Region: r, Source: &awsx.MantleMetrics{API: cw, Sinks: sinks}, Store: store})
+		metrics = append(metrics,
+			&activity.MetricsReader{Region: r, Source: &awsx.MantleMetrics{API: cw, Sinks: sinks}, Store: store},
+			&activity.MetricsReader{Region: r, Source: &awsx.CacheMetrics{API: cw, Sinks: sinks}, Store: store, Kind: activity.MetricsCache, Every: activity.CacheEvery})
 	}
 	return &guard.FastPath{
 		Engine: &activity.Engine{
@@ -392,10 +395,12 @@ func fastPath(ctx context.Context, cfg aws.Config, orgs *organizations.Client, p
 		},
 		Prices:        prices,
 		AIPolicyID:    policyID,
-		MantleRegions: mantleRegions,
+		MetricRegions: metricRegions,
 		MantleLinks: func(ctx context.Context, region string) (string, map[string]bool, error) {
 			return awsx.MantleLinks(ctx, oam.NewFromConfig(cfg, func(o *oam.Options) { o.Region = region }))
 		},
+		BedrockCost:    (&awsx.CostExplorer{API: costexplorer.NewFromConfig(cfg)}).BedrockMonth,
+		BedrockRegions: (&awsx.CostExplorer{API: costexplorer.NewFromConfig(cfg)}).BedrockRegions,
 		Ultrafast: func(ctx context.Context, region string, from time.Time) ([]activity.UltrafastTokens, error) {
 			return awsx.Ultrafast(ctx, cloudwatch.NewFromConfig(cfg, func(o *cloudwatch.Options) { o.Region = region }), from)
 		},

@@ -20,7 +20,9 @@ AWS documents, and the 2026-12-02 trail sample shows, that CloudTrail's `inputTo
 
 ### D1. Cache rates in `ModelPrice`
 
-`config.ModelPrice` gains `cache_read_per_1k` and `cache_write_per_1k` (omitted when zero, so older guards and tables read as before). The builder maps Price List usage types containing `cache-read` and `cache-write` (any duration, regional or global) to them, keeping the highest write rate when several are listed (for example 5-minute and 1-hour writes), with the same region and tier keys as input and output. Merging takes the higher of each field independently. When a price has no cache rates, `CacheRead()` returns the input rate and `CacheWrite()` 1.25 times it (D1 fallback). Config validation and classification treat the new fields like input and output: a lower or removed cache rate is a loosening.
+`config.ModelPrice` gains `cache_read_per_1k` and `cache_write_per_1k` (omitted when zero, so older guards and tables read as before). The builder maps Price List usage types containing `cache-read` and `cache-write` (any duration, regional or global) to them, keeping the shortest cache duration's write rate when several are listed (the default 5-minute write over the 1-hour write; a usage type that names no duration is 5 minutes), with the same region and tier keys as input and output. Merging takes the higher of each field independently.
+
+The highest write rate was considered and rejected: CloudWatch counts writes of every duration together, and a production account's November bill (156M write tokens, all 5-minute, 780 USD) would have been estimated at 1,373 USD at the 1-hour rate, putting the whole Claude estimate about 41% over the bill, so caps would trip at about 70% of the spend they name. With the 5-minute rate the estimate is about 9% over (the regional rate over the global one). An account that writes 1-hour caches is estimated low within the day, and D4's correction raises its month total to the bill. When a price has no cache rates, `CacheRead()` returns the input rate and `CacheWrite()` 1.25 times it (D1 fallback). Config validation and classification treat the new fields like input and output: a lower or removed cache rate is a loosening.
 
 ### D2. Cache metrics beside mantle
 
@@ -36,7 +38,7 @@ Alternative: every minute, like mantle (about 0.86 USD a month per pair). Cache 
 
 ### D4. Monthly correction from Cost Explorer
 
-In the daily run, the AI pack makes one `GetCostAndUsage` request (paged) for the month so far, monthly granularity, grouped by linked account and service, unblended cost. For each account it sums the services whose names contain "Bedrock". If that sum exceeds the account's month counter, it adds the difference to the month counter (the existing atomic add, so concurrent fast-path adds stay correct) and records a `cost_corrected` event with the account, the total before, and the billed cost. The correction never lowers a counter, and the next day's correction is again the difference, so it is idempotent. Only the month counter changes: Cost Explorer can't attribute cost to hours, so hourly and daily caps rely on D2.
+In the daily run, the AI pack makes one `GetCostAndUsage` request (paged) for the month so far, monthly granularity, grouped by linked account and service, unblended cost. For each account it sums the services whose names contain "Bedrock". If that sum exceeds the account's month counter, it adds the difference to the month counter (the existing atomic add, so concurrent fast-path adds stay correct) and records a `cost_corrected` event with the account, the total before, and the billed cost. The correction never lowers a counter, and the next day's correction is again the difference, so it is idempotent. A raised account is listed for the next fast-path tick to check its caps even without a new call, so a monthly cap the correction crosses cuts off within a minute. Only the month counter changes: Cost Explorer can't attribute cost to hours, so hourly and daily caps rely on D2.
 
 It is independent of the daily cost extract (an extra request or two a day, about 0.02 USD), so it works with `ExportDailyCosts` off.
 
@@ -44,7 +46,7 @@ Alternative: read the extract's `account_daily_costs`. That ties the AI cap to a
 
 ### D5. Reporting unlinked accounts
 
-The heartbeat's AI section gains, per account with AI spend this month, `cache_metrics_usd` and `corrected_usd`. When a correction raises an account's month total by more than 25% and no cache-metric point for the account was seen this month in any `MetricRegions` region, the guard alerts once (kind `cache_unmeasured`, keyed by account), naming the account and the regions it called from the trail. The key is cleared when cache metrics for the account appear.
+The heartbeat's AI section gains, per account with AI spend this month, `cache_metrics_usd` and `corrected_usd`. When a correction raises an account's month total by more than 25% and no cache-metric point for the account was seen this month in any `MetricRegions` region, the guard alerts once (kind `cache_unmeasured`, keyed by account), naming the account and the regions its Bedrock bill names (one more Cost Explorer request, only when alerting: the trail's usage counters keep no region). The key is cleared when cache metrics for the account appear.
 
 ## Risks / Trade-offs
 

@@ -86,6 +86,11 @@ const (
 	// KindPriceOverrideLow: a config ai.prices entry is below the model's
 	// release and shared price (add-price-override-check).
 	KindPriceOverrideLow = "price_override_low"
+	// count-prompt-cache: the daily correction raised an account's AI month
+	// total to its Bedrock bill (D4), and an account's cache use is counted
+	// only from the bill (D5).
+	KindCostCorrected   = "cost_corrected"
+	KindCacheUnmeasured = "cache_unmeasured"
 )
 
 // ValidateMSPID checks that an MSP id can form dataset ids under Jennah's id

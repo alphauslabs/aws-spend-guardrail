@@ -23,6 +23,11 @@ type Usage struct {
 	Calls   int64
 	In, Out int64
 	USD     float64
+	// CacheRead and CacheWrite are prompt-cache tokens, and CacheUSD the part
+	// of USD they cost, for usage read from cache metrics (count-prompt-cache
+	// D2, D5).
+	CacheRead, CacheWrite int64
+	CacheUSD              float64
 	// Unpriced: the model has no price, and the call was counted at the
 	// highest known price (add-unknown-model-policy D4).
 	Unpriced bool
@@ -106,6 +111,11 @@ type Store interface {
 	// counters of its account.
 	AddUsage(ctx context.Context, pack string, u Usage) error
 	Totals(ctx context.Context, pack, account string, now time.Time) (Totals, error)
+	// AddMonth adds values to an account's month counter only, as the
+	// correction from the bill does (count-prompt-cache D4): "usd" raises
+	// the month total. Month reads the counter's values.
+	AddMonth(ctx context.Context, pack, account string, at time.Time, vals map[string]float64) error
+	Month(ctx context.Context, pack, account string, at time.Time) (map[string]float64, error)
 	HourSummaries(ctx context.Context, pack string, hour time.Time) ([]Summary, error)
 	Cutoffs(ctx context.Context, pack string) ([]Cutoff, error)
 	PutCutoff(ctx context.Context, c Cutoff) error
@@ -127,7 +137,8 @@ type Policies interface {
 // Engine runs the fast path once per tick.
 type Engine struct {
 	Reader *Reader
-	// Metrics read mantle usage, one reader per region (add-mantle-usage D1).
+	// Metrics read mantle usage and prompt-cache tokens, one reader per region
+	// and kind (add-mantle-usage D1, count-prompt-cache D2).
 	Metrics  []*MetricsReader
 	Store    Store
 	Policies Policies
@@ -232,8 +243,19 @@ func (e *Engine) Tick(ctx context.Context, runs []PackRun) error {
 				}
 			}
 		}
+		recheck := map[string]bool{}
+		if _, err := e.Store.GetMeta(ctx, RecheckMeta(run.Name), &recheck); err != nil {
+			errs = append(errs, err)
+		}
+		for a := range recheck {
+			active[a] = true
+		}
 		if err := e.evaluate(ctx, run, now, active, hits); err != nil {
 			errs = append(errs, err)
+		} else if len(recheck) > 0 {
+			if err := e.Store.PutMeta(ctx, RecheckMeta(run.Name), map[string]bool{}); err != nil {
+				errs = append(errs, err)
+			}
 		}
 		if err := e.lifts(ctx, run, now); err != nil {
 			errs = append(errs, err)
@@ -277,6 +299,11 @@ func (e *Engine) Tick(ctx context.Context, runs []PackRun) error {
 	e.trackCounting(ctx, now, usageErr)
 	return errors.Join(errs...)
 }
+
+// RecheckMeta names a pack's accounts whose caps the next tick checks even
+// without new usage, as after a correction raised a month total
+// (count-prompt-cache D4).
+func RecheckMeta(pack string) string { return "recheck." + pack }
 
 func (e *Engine) evaluate(ctx context.Context, run PackRun, now time.Time, active map[string]bool, hits map[string]Hit) error {
 	existing, err := e.Store.Cutoffs(ctx, run.Name)

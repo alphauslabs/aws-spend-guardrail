@@ -212,10 +212,8 @@ func NewTiered(t *Table, shared map[string]map[string]config.ModelPrice, sharedT
 	return p
 }
 
-// higher is the higher of two prices, input and output separately.
-func higher(a, b config.ModelPrice) config.ModelPrice {
-	return config.ModelPrice{InputPer1K: max(a.InputPer1K, b.InputPer1K), OutputPer1K: max(a.OutputPer1K, b.OutputPer1K)}
-}
+// higher is the higher of two prices, each rate separately.
+func higher(a, b config.ModelPrice) config.ModelPrice { return a.Max(b) }
 
 // Floor is the least a guard of this release charges in us-east-1 for a model
 // only the shared table lists (design D3 of add-shared-prices): the highest
@@ -308,7 +306,7 @@ func (p *Pack) KnownPrice(key string) (config.ModelPrice, bool) {
 			low, found = v, true
 			continue
 		}
-		low = config.ModelPrice{InputPer1K: min(low.InputPer1K, v.InputPer1K), OutputPer1K: min(low.OutputPer1K, v.OutputPer1K)}
+		low = low.Min(v)
 	}
 	return low, found
 }
@@ -463,9 +461,9 @@ func SharedEffect(release, shared map[string]config.ModelPrice) (raised, added, 
 		switch {
 		case !ok:
 			added++
-		case s.InputPer1K > r.InputPer1K || s.OutputPer1K > r.OutputPer1K:
+		case !r.Covers(s):
 			raised++
-		case s.InputPer1K < r.InputPer1K || s.OutputPer1K < r.OutputPer1K:
+		case !s.Covers(r):
 			ignored++
 		}
 	}
@@ -479,7 +477,9 @@ func SharedEffect(release, shared map[string]config.ModelPrice) (raised, added, 
 // there (fix-data-event-double-count D1).
 func (p *Pack) Wants(r activity.Record) bool {
 	if r.EventCategory == activity.CategoryMetric {
-		return r.EventSource == activity.MantleSource // mantle usage read from metrics (add-mantle-usage D1)
+		// Mantle usage (add-mantle-usage D1) and prompt-cache tokens
+		// (count-prompt-cache D2) read from metrics.
+		return r.EventSource == activity.MantleSource || r.EventSource == activity.CacheSource
 	}
 	if r.EventCategory == activity.CategoryData {
 		return false
@@ -503,6 +503,9 @@ func (p *Pack) Evaluate(r activity.Record) (*activity.Usage, *activity.Hit) {
 	}
 	key := ModelKey(r.ModelID)
 	if r.EventCategory == activity.CategoryMetric {
+		if r.EventSource == activity.CacheSource {
+			return p.evaluateCache(r, key), nil
+		}
 		return p.evaluateMantle(r, key, hit)
 	}
 	if r.EventType == "AwsApiCall" {
@@ -587,6 +590,27 @@ func (p *Pack) evaluateMantle(r activity.Record, key string, hit func(rule, deta
 	usd := float64(r.InputTokens)/1000*price.InputPer1K + float64(r.OutputTokens)/1000*price.OutputPer1K
 	return &activity.Usage{Account: r.Account, Time: r.EventTime, Model: key, Region: r.Region,
 		Calls: r.Calls, In: r.InputTokens, Out: r.OutputTokens, USD: usd, Unpriced: unpriced}, nil
+}
+
+// evaluateCache prices a minute's prompt-cache tokens of one account and
+// model, read from Bedrock runtime metrics (count-prompt-cache D2). The calls
+// themselves are in the trail, whose records trip the tripwires, so cache
+// usage trips none. The metrics name no tier, so the model's highest tier
+// price is used, as for mantle. A model with no price is counted at the
+// unknown price under ai.unknown_models count, and not at all under cutoff,
+// where its calls already trip.
+func (p *Pack) evaluateCache(r activity.Record, key string) *activity.Usage {
+	price, ok, _ := p.PriceFor(key, r.Region, "", TierUnknown)
+	unpriced := false
+	if !ok {
+		if !p.cfg.CountsUnknown() {
+			return nil
+		}
+		price, unpriced = p.unknown, true
+	}
+	usd := float64(r.CacheReadTokens)/1000*price.CacheRead() + float64(r.CacheWriteTokens)/1000*price.CacheWrite()
+	return &activity.Usage{Account: r.Account, Time: r.EventTime, Model: key, Region: r.Region,
+		CacheRead: r.CacheReadTokens, CacheWrite: r.CacheWriteTokens, USD: usd, CacheUSD: usd, Unpriced: unpriced}
 }
 
 // Priced reports whether a model has a price, from config, the release, or

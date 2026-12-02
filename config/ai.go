@@ -53,6 +53,52 @@ func (s AIScope) Target() Target {
 type ModelPrice struct {
 	InputPer1K  float64 `json:"input_per_1k"`
 	OutputPer1K float64 `json:"output_per_1k"`
+	// CacheReadPer1K and CacheWritePer1K are the prompt-cache rates; zero
+	// means none listed, and CacheRead and CacheWrite fall back to the input
+	// rate (count-prompt-cache D1).
+	CacheReadPer1K  float64 `json:"cache_read_per_1k,omitempty"`
+	CacheWritePer1K float64 `json:"cache_write_per_1k,omitempty"`
+}
+
+// CacheRead is the rate for prompt-cache reads: the listed rate, else the
+// input rate (count-prompt-cache D1).
+func (p ModelPrice) CacheRead() float64 {
+	if p.CacheReadPer1K > 0 {
+		return p.CacheReadPer1K
+	}
+	return p.InputPer1K
+}
+
+// CacheWrite is the rate for prompt-cache writes: the listed rate, else 1.25
+// times the input rate (count-prompt-cache D1).
+func (p ModelPrice) CacheWrite() float64 {
+	if p.CacheWritePer1K > 0 {
+		return p.CacheWritePer1K
+	}
+	return p.InputPer1K * 1.25
+}
+
+// Max is the higher of two prices, each rate separately.
+func (p ModelPrice) Max(o ModelPrice) ModelPrice {
+	return ModelPrice{
+		InputPer1K: max(p.InputPer1K, o.InputPer1K), OutputPer1K: max(p.OutputPer1K, o.OutputPer1K),
+		CacheReadPer1K: max(p.CacheReadPer1K, o.CacheReadPer1K), CacheWritePer1K: max(p.CacheWritePer1K, o.CacheWritePer1K),
+	}
+}
+
+// Min is the lower of two prices, each rate separately.
+func (p ModelPrice) Min(o ModelPrice) ModelPrice {
+	return ModelPrice{
+		InputPer1K: min(p.InputPer1K, o.InputPer1K), OutputPer1K: min(p.OutputPer1K, o.OutputPer1K),
+		CacheReadPer1K: min(p.CacheReadPer1K, o.CacheReadPer1K), CacheWritePer1K: min(p.CacheWritePer1K, o.CacheWritePer1K),
+	}
+}
+
+// Covers reports whether every rate of p is at least o's: replacing o with p
+// estimates no call lower. A removed cache rate counts as lower.
+func (p ModelPrice) Covers(o ModelPrice) bool {
+	return p.InputPer1K >= o.InputPer1K && p.OutputPer1K >= o.OutputPer1K &&
+		p.CacheReadPer1K >= o.CacheReadPer1K && p.CacheWritePer1K >= o.CacheWritePer1K
 }
 
 // AISection is the "ai" section of a document.
@@ -299,7 +345,7 @@ func (c *checker) ai(v json.RawMessage) {
 				if po == nil {
 					continue
 				}
-				c.unknown(f, po, []string{"input_per_1k", "output_per_1k"})
+				c.unknown(f, po, []string{"input_per_1k", "output_per_1k", "cache_read_per_1k", "cache_write_per_1k"})
 				for _, n := range []string{"input_per_1k", "output_per_1k"} {
 					raw, ok := po[n]
 					if !ok {
@@ -307,6 +353,11 @@ func (c *checker) ai(v json.RawMessage) {
 						continue
 					}
 					c.nonNegative(join(f, n), raw)
+				}
+				for _, n := range []string{"cache_read_per_1k", "cache_write_per_1k"} {
+					if raw, ok := po[n]; ok {
+						c.nonNegative(join(f, n), raw)
+					}
 				}
 			}
 		}

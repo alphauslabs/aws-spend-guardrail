@@ -17,7 +17,7 @@ func TestMantleUnlinkedReportedOnce(t *testing.T) {
 	withFast(t, h)
 	sink := "arn:aws:oam:us-east-1:" + payer + ":sink/s1"
 	linked := map[string]bool{"111122223333": true}
-	h.g.Fast.MantleRegions = []string{"us-east-1"}
+	h.g.Fast.MetricRegions = []string{"us-east-1"}
 	h.g.Fast.MantleLinks = func(_ context.Context, region string) (string, map[string]bool, error) {
 		return sink, linked, nil
 	}

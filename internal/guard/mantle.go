@@ -17,7 +17,7 @@ import (
 // watched region, nothing is reported or cleared; reading that region's
 // metrics fails, which the fast path alerts once.
 func (g *Guard) mantleCoverage(ctx context.Context, eff *config.Resolved, version int64) error {
-	if g.Fast == nil || len(g.Fast.MantleRegions) == 0 || g.Fast.MantleLinks == nil || eff.AI == nil {
+	if g.Fast == nil || len(g.Fast.MetricRegions) == 0 || g.Fast.MantleLinks == nil || eff.AI == nil {
 		return nil
 	}
 	accounts, err := g.Org.ListAccounts(ctx)
@@ -28,7 +28,7 @@ func (g *Guard) mantleCoverage(ctx context.Context, eff *config.Resolved, versio
 	var errs []error
 	var current []string
 	complete := true
-	for _, region := range g.Fast.MantleRegions {
+	for _, region := range g.Fast.MetricRegions {
 		sink, linked, err := g.Fast.MantleLinks(ctx, region)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("mantle links in %s: %w", region, err))

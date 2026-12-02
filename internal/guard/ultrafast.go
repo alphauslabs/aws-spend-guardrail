@@ -22,7 +22,7 @@ import (
 // where the guard doesn't look, so those calls were priced as standard
 // (add-tier-pricing D10).
 func (g *Guard) ultrafastUnseen(ctx context.Context, eff *config.Resolved, version int64) error {
-	if g.Fast == nil || g.Fast.Ultrafast == nil || len(g.Fast.MantleRegions) == 0 || eff.AI == nil {
+	if g.Fast == nil || g.Fast.Ultrafast == nil || len(g.Fast.MetricRegions) == 0 || eff.AI == nil {
 		return nil
 	}
 	day := g.now().UTC().Truncate(24*time.Hour).AddDate(0, 0, -1)
@@ -38,7 +38,7 @@ func (g *Guard) ultrafastUnseen(ctx context.Context, eff *config.Resolved, versi
 	tokens := map[string][2]int64{}
 	var current []string
 	var errs []error
-	for _, region := range g.Fast.MantleRegions {
+	for _, region := range g.Fast.MetricRegions {
 		used, err := g.Fast.Ultrafast(ctx, region, day)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("ultrafast metrics in %s: %w", region, err))

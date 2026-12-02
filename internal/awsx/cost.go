@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -77,6 +78,104 @@ func (c *CostExplorer) Actual(ctx context.Context, accounts []string, from, to t
 }
 
 var _ guard.SpendSource = (*CostExplorer)(nil)
+
+// BedrockMonth returns each linked account's Bedrock cost from the start of
+// from's day to the end of to's day (count-prompt-cache D4): one paged,
+// monthly-granularity query grouped by linked account and service, summing
+// the unblended cost of every service whose name contains "Bedrock", which
+// covers each model publisher's "(Amazon Bedrock Edition)" service, Amazon
+// Bedrock itself, and AgentCore. Accounts with none are left out.
+func (c *CostExplorer) BedrockMonth(ctx context.Context, from, to time.Time) (map[string]guard.BedrockBill, error) {
+	in := &costexplorer.GetCostAndUsageInput{
+		TimePeriod: &cetypes.DateInterval{
+			Start: aws.String(from.UTC().Format(ceDate)),
+			End:   aws.String(to.UTC().AddDate(0, 0, 1).Format(ceDate)), // End is exclusive
+		},
+		Granularity: cetypes.GranularityMonthly,
+		Metrics:     []string{"UnblendedCost"},
+		GroupBy: []cetypes.GroupDefinition{
+			{Type: cetypes.GroupDefinitionTypeDimension, Key: aws.String(string(cetypes.DimensionLinkedAccount))},
+			{Type: cetypes.GroupDefinitionTypeDimension, Key: aws.String(string(cetypes.DimensionService))},
+		},
+	}
+	out := map[string]guard.BedrockBill{}
+	for {
+		page, err := c.API.GetCostAndUsage(ctx, in)
+		if err != nil {
+			return nil, fmt.Errorf("cost explorer: %w", err)
+		}
+		for _, r := range page.ResultsByTime {
+			for _, g := range r.Groups {
+				if len(g.Keys) != 2 || !strings.Contains(g.Keys[1], "Bedrock") {
+					continue
+				}
+				v, err := amount(g.Metrics, "UnblendedCost")
+				if err != nil {
+					return nil, err
+				}
+				if v != 0 {
+					b := out[g.Keys[0]]
+					b.USD += v
+					b.Services = append(b.Services, g.Keys[1])
+					out[g.Keys[0]] = b
+				}
+			}
+		}
+		if page.NextPageToken == nil || aws.ToString(page.NextPageToken) == "" {
+			return out, nil
+		}
+		in.NextPageToken = page.NextPageToken
+	}
+}
+
+// BedrockRegions returns the regions an account's cost for the given
+// services names, from the start of from's day to the end of to's day
+// (count-prompt-cache D5), sorted.
+func (c *CostExplorer) BedrockRegions(ctx context.Context, from, to time.Time, account string, services []string) ([]string, error) {
+	if len(services) == 0 {
+		return nil, nil
+	}
+	in := &costexplorer.GetCostAndUsageInput{
+		TimePeriod: &cetypes.DateInterval{
+			Start: aws.String(from.UTC().Format(ceDate)),
+			End:   aws.String(to.UTC().AddDate(0, 0, 1).Format(ceDate)),
+		},
+		Granularity: cetypes.GranularityMonthly,
+		Metrics:     []string{"UnblendedCost"},
+		Filter: &cetypes.Expression{And: []cetypes.Expression{
+			{Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionLinkedAccount, Values: []string{account}}},
+			{Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionService, Values: services}},
+		}},
+		GroupBy: []cetypes.GroupDefinition{{Type: cetypes.GroupDefinitionTypeDimension, Key: aws.String(string(cetypes.DimensionRegion))}},
+	}
+	seen := map[string]bool{}
+	for {
+		page, err := c.API.GetCostAndUsage(ctx, in)
+		if err != nil {
+			return nil, fmt.Errorf("cost explorer: %w", err)
+		}
+		for _, r := range page.ResultsByTime {
+			for _, g := range r.Groups {
+				if len(g.Keys) != 1 || g.Keys[0] == "" || g.Keys[0] == "NoRegion" || g.Keys[0] == "global" {
+					continue
+				}
+				if v, err := amount(g.Metrics, "UnblendedCost"); err == nil && v != 0 {
+					seen[g.Keys[0]] = true
+				}
+			}
+		}
+		if page.NextPageToken == nil || aws.ToString(page.NextPageToken) == "" {
+			break
+		}
+		in.NextPageToken = page.NextPageToken
+	}
+	out := make([]string, 0, len(seen))
+	for r := range seen {
+		out = append(out, r)
+	}
+	sort.Strings(out)
+	return out, nil
+}
 
 var breakdownDimension = map[string]cetypes.Dimension{
 	schema.BreakdownService:    cetypes.DimensionService,

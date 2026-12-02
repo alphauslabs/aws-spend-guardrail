@@ -65,6 +65,8 @@ In the console: **CloudFormation → the stack → Update → Replace existing t
 
 From template revision 9, the stack also holds the SSM parameter `/spend-guardrail/guard`, which refuses a second guard in the payer (see [One guard per payer](install.md#one-guard-per-payer)). An older stack creates it on its first update to revision 9 or later. If that update fails on `GuardClaim` because the parameter already exists, another guard stack already runs in this payer: two guards break each other, so delete one of them before updating the other.
 
+Revision 11 renames the `MantleRegions` parameter `MetricRegions`. A stack that had `MantleRegions` set loses it on the update, so pass `MetricRegions` with the same regions (with `aws cloudformation deploy`, add `MetricRegions=us-east-1,us-west-2` to the overrides; in the console, fill it in).
+
 Always update the template and the package together. A guard whose stack template is older than its code needs keeps running, but sends one alert ("stack template is older than this guard needs") and records `template_revision` and `template_revision_needed` in its heartbeat until the template is updated. A `GuardVersion` that doesn't match the running code is alerted once and recorded as `stack_guard_version`; events always report the version built into the code.
 
 ## 6. Check it

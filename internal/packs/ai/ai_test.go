@@ -428,3 +428,63 @@ func TestKnownPrice(t *testing.T) {
 		t.Errorf("pricing changed: %+v", v)
 	}
 }
+
+// Shared prices raise cache rates like input and output, and SharedEffect
+// counts a cache raise (count-prompt-cache D1).
+func TestSharedCacheRatesOnlyTighten(t *testing.T) {
+	tb := &Table{Models: map[string]config.ModelPrice{
+		"anthropic.claude-a": {InputPer1K: 0.003, OutputPer1K: 0.015, CacheReadPer1K: 0.0003, CacheWritePer1K: 0.006},
+	}}
+	shared := map[string]config.ModelPrice{
+		"anthropic.claude-a": {InputPer1K: 0.003, OutputPer1K: 0.015, CacheReadPer1K: 0.0001, CacheWritePer1K: 0.008},
+	}
+	p := NewShared(tb, inUSEast1(shared), nil)
+	want := config.ModelPrice{InputPer1K: 0.003, OutputPer1K: 0.015, CacheReadPer1K: 0.0003, CacheWritePer1K: 0.008}
+	if got, _ := p.Price("anthropic.claude-a"); got != want {
+		t.Errorf("merged %+v, want %+v", got, want)
+	}
+	if r, a, i := SharedEffect(tb.Models, shared); r != 1 || a != 0 || i != 0 {
+		t.Errorf("effect raised %d added %d ignored %d", r, a, i)
+	}
+}
+
+func cacheRec(model, region string, read, write int64) activity.Record {
+	return activity.Record{EventTime: time.Date(2026, 12, 2, 4, 10, 0, 0, time.UTC), EventSource: activity.CacheSource, EventName: "CacheTokens",
+		EventType: "MetricDatapoint", EventCategory: activity.CategoryMetric, Region: region, Account: "777788889999",
+		ModelID: model, CacheReadTokens: read, CacheWriteTokens: write}
+}
+
+// Cache tokens read from metrics are priced at the model's cache rates in the
+// region read, a global profile as the model it names; a model without cache
+// rates at its input rate and 1.25 times it; an unpriced model under the
+// unknown-model policy, tripping nothing (count-prompt-cache D1, D2).
+func TestCacheUsage(t *testing.T) {
+	tb := &Table{Regions: map[string]map[string]config.ModelPrice{
+		"ap-northeast-1": {
+			"anthropic.claude-opus-5-5": {InputPer1K: 0.0044, OutputPer1K: 0.022, CacheReadPer1K: 0.00022, CacheWritePer1K: 0.0055},
+			"anthropic.claude-sonnet-x": {InputPer1K: 0.003, OutputPer1K: 0.015},
+		},
+	}}
+	p := New(tb, nil)
+	r := cacheRec("global.anthropic.claude-opus-5-5", "ap-northeast-1", 400000, 60000)
+	if !p.Wants(r) {
+		t.Fatal("the pack must want cache records")
+	}
+	u, h := p.Evaluate(r)
+	want := 400.0*0.00022 + 60.0*0.0055
+	if h != nil || u == nil || u.Model != "anthropic.claude-opus-5-5" || math.Abs(u.USD-want) > 1e-9 || u.CacheUSD != u.USD || u.CacheRead != 400000 || u.Calls != 0 {
+		t.Fatalf("priced %+v %+v, want %v USD", u, h, want)
+	}
+	u, _ = p.Evaluate(cacheRec("anthropic.claude-sonnet-x", "ap-northeast-1", 1000, 1000))
+	if u == nil || math.Abs(u.USD-(0.003+0.00375)) > 1e-12 {
+		t.Fatalf("fallback rates: %+v", u)
+	}
+	if u, h := p.Evaluate(cacheRec("acme.new-model", "ap-northeast-1", 1000, 0)); u != nil || h != nil {
+		t.Fatalf("unpriced under cutoff: the trail trips, not the metrics: %+v %+v", u, h)
+	}
+	count := New(tb, &config.ResolvedAI{UnknownModels: config.UnknownCount})
+	u, h = count.Evaluate(cacheRec("acme.new-model", "ap-northeast-1", 1000, 0))
+	if h != nil || u == nil || !u.Unpriced || u.USD != count.UnknownPrice().CacheRead() {
+		t.Fatalf("unpriced under count: %+v %+v", u, h)
+	}
+}

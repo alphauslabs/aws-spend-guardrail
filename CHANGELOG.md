@@ -4,6 +4,21 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+### Upgrade
+1. Update the stack's template and package, as in [upgrading](docs/upgrade.md). The template's `MantleRegions` parameter is renamed `MetricRegions` (revision 11): pass `MetricRegions` with the value `MantleRegions` had, or leave it empty. The guard of this release alerts until the stack has the new template.
+2. Optionally, to count prompt-cache tokens within minutes, link member accounts' metrics to an observability sink in each region they call Bedrock in, and list those regions in `MetricRegions` (see [prompt caching](docs/ai-guard.md#prompt-caching)). Without it, cache tokens count toward monthly caps from the bill, about a day late.
+3. To give guards the cache prices before a release carries them, publish the shared prices with this release's CLI (`guardrail prices publish`). Older guards ignore the new fields.
+
+### Added
+- The AI guard counts prompt-cache tokens, which CloudTrail doesn't record and which can be most of a Claude bill. It reads Bedrock's per-minute cache read and write counts from CloudWatch every 5 minutes, through the same observability sink as mantle usage, and adds them to the hourly, daily, and monthly totals at each model's cache rates. Once a day it also raises each account's month total to its Bedrock bill in Cost Explorer where the bill is higher (`cost_corrected` events), so accounts no metric covers are capped monthly, about a day late; it alerts once (`cache_unmeasured`) for an account whose total came mostly from the bill. The heartbeat's AI section shows, per account, how much came from cache metrics and from corrections. See [prompt caching](docs/ai-guard.md#prompt-caching).
+- Price tables carry each model's prompt-cache read and write rates (`cache_read_per_1k`, `cache_write_per_1k`), from the AWS Price List, at the default 5-minute write rate where several cache durations are listed. Config `ai.prices` and manual prices can set them. A model without them is priced at its input rate for reads and 1.25 times it for writes. The release's table has cache rates for 963 region and model pairs, and keeps the prices of 32 region and model pairs AWS no longer lists (such as Claude 3 Haiku), so no price is dropped.
+
+### Changed
+- `guardrail preflight --metric-regions` replaces `--mantle-regions`.
+
+### Security-relevant
+- The guard reads Bedrock's prompt-cache metrics through the observability sink and each account's Bedrock cost from Cost Explorer, with permissions its role already has. No IAM permissions change.
+
 ## [v0.2.25] - 2026-12-02
 
 ### Upgrade

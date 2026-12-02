@@ -77,12 +77,43 @@ func (s *ActivityStore) AddUsage(ctx context.Context, pack string, u activity.Us
 	exp := t.Add(UsageRetention)
 	pk := "usage#" + pack + "#" + u.Account
 	for _, sk := range []string{"m#" + t.Format("200601021504"), "d#" + t.Format("20060102"), "M#" + t.Format("200601")} {
-		if err := s.add(ctx, pk, sk, map[string]float64{"usd": u.USD}, exp); err != nil {
+		vals := map[string]float64{"usd": u.USD}
+		if u.CacheUSD > 0 && sk[0] == 'M' {
+			vals["cache_usd"] = u.CacheUSD // the month's spend from cache metrics (count-prompt-cache D5)
+		}
+		if err := s.add(ctx, pk, sk, vals, exp); err != nil {
 			return fmt.Errorf("add usage: %w", err)
 		}
 	}
 	return s.add(ctx, "usageh#"+pack+"#"+t.Format("2006010215"), u.Account+"#"+u.Model,
 		map[string]float64{"calls": float64(u.Calls), "in": float64(u.In), "out": float64(u.Out), "usd": u.USD}, exp)
+}
+
+// AddMonth adds values to an account's month counter only
+// (count-prompt-cache D4).
+func (s *ActivityStore) AddMonth(ctx context.Context, pack, account string, at time.Time, vals map[string]float64) error {
+	t := at.UTC()
+	if err := s.add(ctx, "usage#"+pack+"#"+account, "M#"+t.Format("200601"), vals, t.Add(UsageRetention)); err != nil {
+		return fmt.Errorf("add to month: %w", err)
+	}
+	return nil
+}
+
+// Month reads an account's month counter: "usd", and "cache_usd" and
+// "corrected_usd" where counted (count-prompt-cache D5).
+func (s *ActivityStore) Month(ctx context.Context, pack, account string, at time.Time) (map[string]float64, error) {
+	out, err := s.API.GetItem(ctx, &dynamodb.GetItemInput{TableName: aws.String(s.Table),
+		Key: key("usage#"+pack+"#"+account, "M#"+at.UTC().Format("200601")), ConsistentRead: aws.Bool(true)})
+	if err != nil {
+		return nil, fmt.Errorf("read month usage: %w", err)
+	}
+	vals := map[string]float64{}
+	for _, n := range []string{"usd", "cache_usd", "corrected_usd"} {
+		if v := num(out.Item, n); v != 0 {
+			vals[n] = v
+		}
+	}
+	return vals, nil
 }
 
 func num(item map[string]ddbtypes.AttributeValue, name string) float64 {

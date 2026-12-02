@@ -103,3 +103,34 @@ func TestMantleLinks(t *testing.T) {
 		t.Fatalf("%q %v %v", sink, linked, err)
 	}
 }
+
+// The cache search becomes cache read and write tokens per account, model
+// id, and minute, across pages; a metric with no point in a minute reads as
+// zero, and a missing sink is an error (count-prompt-cache D2).
+func TestCacheMetricsUsage(t *testing.T) {
+	at := time.Date(2026, 12, 2, 4, 10, 0, 0, time.UTC)
+	f := &fakeCW{pages: []*cloudwatch.GetMetricDataOutput{
+		{MetricDataResults: []cwtypes.MetricDataResult{
+			series("777788889999|global.anthropic.claude-opus-5-5|CacheReadInputTokenCount", at, 400000),
+		}, NextToken: aws.String("p2")},
+		{MetricDataResults: []cwtypes.MetricDataResult{
+			series("777788889999|global.anthropic.claude-opus-5-5|CacheWriteInputTokenCount", at, 60000),
+			series("777788889999|global.anthropic.claude-opus-5-5|CacheReadInputTokenCount", at.Add(time.Minute), 1000),
+		}},
+	}}
+	pts, err := (&CacheMetrics{API: f, Sinks: &fakeOAM{sinks: []oamtypes.ListSinksItem{{Arn: aws.String("arn:aws:oam:ap-northeast-1:123456789012:sink/s")}}}}).Usage(context.Background(), at.Add(-15*time.Minute), at.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := f.in.MetricDataQueries[0]
+	if f.calls != 2 || !strings.Contains(aws.ToString(q.Expression), "{AWS/Bedrock,ModelId}") || !strings.Contains(aws.ToString(q.Label), "Dim.ModelId") {
+		t.Fatalf("calls %d, query %+v", f.calls, q)
+	}
+	if len(pts) != 2 || pts[0].Model != "global.anthropic.claude-opus-5-5" || pts[0].CacheRead != 400000 || pts[0].CacheWrite != 60000 || pts[0].In != 0 ||
+		pts[1].CacheRead != 1000 || pts[1].CacheWrite != 0 {
+		t.Fatalf("points %+v", pts)
+	}
+	if _, err := (&CacheMetrics{API: &fakeCW{}, Sinks: &fakeOAM{}}).Usage(context.Background(), at, at.Add(time.Minute)); !errors.Is(err, ErrNoSink) {
+		t.Fatalf("no sink: %v", err)
+	}
+}

@@ -43,7 +43,7 @@ Usage:
   guardrail validate [--payer ACCOUNT] FILE
   guardrail diff     --msp ID --payer ACCOUNT FILE
   guardrail publish  --msp ID --payer ACCOUNT [--note TEXT] FILE
-  guardrail preflight --msp ID [--ai --trail-bucket BUCKET [--trail-prefix P] [--trail-kms-key ARN] [--mantle-regions R1,R2]] FILE
+  guardrail preflight --msp ID [--ai --trail-bucket BUCKET [--trail-prefix P] [--trail-kms-key ARN] [--metric-regions R1,R2]] FILE
                      (run with AWS credentials for the payer account)
   guardrail install-link --msp ID --payer ACCOUNT --bucket BUCKET --prefix guard/VERSION
                      [--version V] [--reader-secret-arn ARN] [--writer-secret-arn ARN]
@@ -100,7 +100,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	trailBucket := fs.String("trail-bucket", "", "bucket the organization trail writes to (preflight --ai)")
 	trailPrefix := fs.String("trail-prefix", "", "the trail's S3 key prefix, if any (preflight --ai)")
 	trailKMS := fs.String("trail-kms-key", "", "KMS key the trail encrypts with, if any (preflight --ai)")
-	mantleRegions := fs.String("mantle-regions", "", "regions whose bedrock-mantle usage the guard counts, comma-separated, as in the stack's MantleRegions (preflight --ai)")
+	metricRegions := fs.String("metric-regions", "", "regions whose Bedrock usage metrics (mantle usage and prompt-cache tokens) the guard reads, comma-separated, as in the stack's MetricRegions (preflight --ai)")
 	if err := fs.Parse(rest); err != nil {
 		return err
 	}
@@ -138,7 +138,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if err := preflightAI(ctx, awsx.TrailCheck{Bucket: *trailBucket, Prefix: *trailPrefix, KMSKeyARN: *trailKMS}, stdout); err != nil {
 			return err
 		}
-		return preflightMantle(ctx, raw, *mantleRegions, stdout)
+		return preflightMetrics(ctx, raw, *metricRegions, stdout)
 	case "setup", "pull", "diff", "publish":
 	default:
 		return fmt.Errorf("unknown command %q\n\n%s", cmd, usage)
@@ -482,10 +482,10 @@ func versionsCmd(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	return c.Versions(ctx, *latest, latestErr, *asJSON)
 }
 
-// preflightMantle reports, per region whose mantle usage the guard will
-// count, whether this account has an observability sink, and which active
-// accounts aren't linked to it (add-mantle-usage D6).
-func preflightMantle(ctx context.Context, raw []byte, regions string, stdout io.Writer) error {
+// preflightMetrics reports, per region whose usage metrics the guard will
+// read, whether this account has an observability sink, and which active
+// accounts aren't linked to it (add-mantle-usage D6, count-prompt-cache D3).
+func preflightMetrics(ctx context.Context, raw []byte, regions string, stdout io.Writer) error {
 	var list []string
 	for _, r := range strings.Split(regions, ",") {
 		if r = strings.TrimSpace(r); r != "" {
@@ -493,7 +493,7 @@ func preflightMantle(ctx context.Context, raw []byte, regions string, stdout io.
 		}
 	}
 	if len(list) == 0 {
-		fmt.Fprintln(stdout, "mantle: no regions given (--mantle-regions); bedrock-mantle usage won't be counted")
+		fmt.Fprintln(stdout, "metrics: no regions given (--metric-regions); bedrock-mantle usage won't be counted, and prompt-cache tokens are counted only from the bill, about a day late")
 		return nil
 	}
 	doc, err := config.Parse(raw, config.Options{})
@@ -513,7 +513,7 @@ func preflightMantle(ctx context.Context, raw []byte, regions string, stdout io.
 	for _, region := range list {
 		sink, linked, err := awsx.MantleLinks(ctx, oam.NewFromConfig(cfg, func(o *oam.Options) { o.Region = region }))
 		if err != nil {
-			return fmt.Errorf("mantle in %s: %w", region, err)
+			return fmt.Errorf("metrics in %s: %w", region, err)
 		}
 		if sink == "" {
 			problems = append(problems, fmt.Sprintf("%s: no CloudWatch observability sink in this account; create one and link member accounts to it (see docs/ai-guard.md)", region))
@@ -530,13 +530,13 @@ func preflightMantle(ctx context.Context, raw []byte, regions string, stdout io.
 				missing = append(missing, a.ID)
 			}
 		}
-		fmt.Fprintf(stdout, "mantle %s: sink %s, %d of %d active accounts linked\n", region, sink, active-len(missing), active)
+		fmt.Fprintf(stdout, "metrics %s: sink %s, %d of %d active accounts linked\n", region, sink, active-len(missing), active)
 		if len(missing) > 0 {
 			problems = append(problems, fmt.Sprintf("%s: not linked: %s", region, strings.Join(missing, ", ")))
 		}
 	}
 	if len(problems) > 0 {
-		return fmt.Errorf("mantle usage can't be counted everywhere:\n  - %s", strings.Join(problems, "\n  - "))
+		return fmt.Errorf("mantle usage and prompt-cache tokens can't be read everywhere:\n  - %s", strings.Join(problems, "\n  - "))
 	}
 	return nil
 }

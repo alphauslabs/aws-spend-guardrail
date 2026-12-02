@@ -188,7 +188,7 @@ func TestDailyHeartbeatKeepsItsFieldsAndAddsTheState(t *testing.T) {
 // (add-heartbeat-ai-status D1, D2).
 func TestHeartbeatAIStatus(t *testing.T) {
 	h, _ := blockedHarness(t)
-	h.g.Fast.MantleRegions = []string{"us-east-1", "us-west-2"}
+	h.g.Fast.MetricRegions = []string{"us-east-1", "us-west-2"}
 	h.publish(blockedConfig + `{"ou_id":"ou-ab12-cd34ef56"}]}}`)
 	h.pull()
 	ai, _ := h.lastHeartbeat()["ai"].(map[string]any)
@@ -208,7 +208,7 @@ func TestHeartbeatAIStatus(t *testing.T) {
 	// A region becomes unreadable: one change heartbeat, then none while it
 	// stays so.
 	n := len(h.heartbeats())
-	if err := h.g.Fast.Engine.Store.PutMeta(context.Background(), "mantle.status", map[string]any{"failing": map[string]string{"us-west-2": "no CloudWatch observability sink"}}); err != nil {
+	if err := h.g.Fast.Engine.Store.PutMeta(context.Background(), "mantle.status", map[string]any{"failing": map[string]string{"us-west-2": "no CloudWatch observability sink", "cache:us-west-2": "no CloudWatch observability sink"}}); err != nil {
 		t.Fatal(err)
 	}
 	h.trail()
@@ -216,7 +216,7 @@ func TestHeartbeatAIStatus(t *testing.T) {
 		t.Fatalf("heartbeats %d, want %d", got, n+1)
 	}
 	west := h.lastHeartbeat()["ai"].(map[string]any)["mantle"].(map[string]any)["regions"].([]any)[1].(map[string]any)
-	if west["region"] != "us-west-2" || west["read"] != false || west["error"] != "no CloudWatch observability sink" {
+	if west["region"] != "us-west-2" || west["read"] != false || west["error"] != "no CloudWatch observability sink" || west["cache_read"] != false {
 		t.Fatalf("us-west-2 %v", west)
 	}
 	h.trail()
@@ -225,7 +225,7 @@ func TestHeartbeatAIStatus(t *testing.T) {
 	}
 
 	// Without a block policy or watched regions, those fields are absent.
-	h.g.Blocks, h.g.Fast.MantleRegions = nil, nil
+	h.g.Blocks, h.g.Fast.MetricRegions = nil, nil
 	h.publish(blockedConfig + `{"ou_id":"ou-ab12-cd34ef56"}],"unknown_models":"cutoff"}}`)
 	h.pull()
 	ai = h.lastHeartbeat()["ai"].(map[string]any)
@@ -286,7 +286,7 @@ func TestHeartbeatNamesTheAccountsItMentions(t *testing.T) {
 
 func TestHeartbeatNamesAIAccounts(t *testing.T) {
 	h, _ := blockedHarness(t)
-	h.g.Fast.MantleRegions = []string{"us-east-1"}
+	h.g.Fast.MetricRegions = []string{"us-east-1"}
 	h.g.Names = func(context.Context) map[string]string {
 		return map[string]string{"444455556666": "blocked one", "777788889999": "unlinked one"}
 	}

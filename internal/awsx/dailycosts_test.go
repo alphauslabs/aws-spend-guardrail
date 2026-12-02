@@ -98,3 +98,38 @@ func TestDailyCostsTooOld(t *testing.T) {
 		t.Fatalf("end %v, err %v", end, err)
 	}
 }
+
+// The Bedrock bill sums every service with "Bedrock" in its name per
+// account, across pages, month to date (count-prompt-cache D4).
+func TestBedrockMonth(t *testing.T) {
+	f := &fakeCost{pages: []*costexplorer.GetCostAndUsageOutput{
+		{ResultsByTime: []cetypes.ResultByTime{dayResult("2026-12-01",
+			group("777788889999", "Claude Opus 5.5 (Amazon Bedrock Edition)", "1636.5", "0"),
+			group("777788889999", "Amazon Elastic Compute Cloud - Compute", "1013", "0"),
+		)}, NextPageToken: aws.String("p2")},
+		{ResultsByTime: []cetypes.ResultByTime{dayResult("2026-12-01",
+			group("777788889999", "Amazon Bedrock AgentCore", "3.5", "0"),
+			group("790013274853", "Claude Sonnet 5.5 (Amazon Bedrock Edition)", "0", "0"),
+		)}},
+	}}
+	got, err := (&CostExplorer{API: f}).BedrockMonth(context.Background(), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 2, 13, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got["777788889999"].USD != 1640 || len(got["777788889999"].Services) != 2 {
+		t.Fatalf("bills %+v", got)
+	}
+	in := f.in[0]
+	if in.Granularity != cetypes.GranularityMonthly || aws.ToString(in.GroupBy[1].Key) != "SERVICE" ||
+		aws.ToString(in.TimePeriod.Start) != "2026-12-01" || aws.ToString(in.TimePeriod.End) != "2026-12-03" || len(f.in) != 2 {
+		t.Fatalf("query %+v, %d calls", in, len(f.in))
+	}
+	r := &fakeCost{pages: []*costexplorer.GetCostAndUsageOutput{{ResultsByTime: []cetypes.ResultByTime{{Groups: []cetypes.Group{
+		{Keys: []string{"ap-northeast-1"}, Metrics: map[string]cetypes.MetricValue{"UnblendedCost": {Amount: aws.String("1600")}}},
+		{Keys: []string{"NoRegion"}, Metrics: map[string]cetypes.MetricValue{"UnblendedCost": {Amount: aws.String("3")}}},
+	}}}}}}
+	regions, err := (&CostExplorer{API: r}).BedrockRegions(context.Background(), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC), "777788889999", got["777788889999"].Services)
+	if err != nil || len(regions) != 1 || regions[0] != "ap-northeast-1" || r.in[0].Filter == nil || len(r.in[0].Filter.And) != 2 {
+		t.Fatalf("regions %v, %v", regions, err)
+	}
+}

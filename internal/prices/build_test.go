@@ -82,7 +82,7 @@ func TestBuildMatchesHowAWSLabelsModels(t *testing.T) {
 	}
 	for id, want := range map[string]config.ModelPrice{
 		// Listed by id, with no inferenceType: the regional rate, not the global one (D1, D2).
-		"xai.grok-4.6": {InputPer1K: 0.0022, OutputPer1K: 0.0066},
+		"xai.grok-4.6": {InputPer1K: 0.0022, OutputPer1K: 0.0066, CacheReadPer1K: 0.00055},
 		// Standard rows mislabeled "Voxtral-Mini-24B"; the -mantle rows carry the id (D2).
 		"mistral.voxtral-small-24b-2507": {InputPer1K: 0.0001, OutputPer1K: 0.0003},
 		// Speech and text token rates: the higher per side (D1, D4).
@@ -116,7 +116,7 @@ func TestBuildNeverLowersAShippedPrice(t *testing.T) {
 			continue
 		}
 		n++
-		if got.InputPer1K < was.InputPer1K || got.OutputPer1K < was.OutputPer1K {
+		if !got.Covers(was) {
 			t.Errorf("%s lowered: %+v, shipped %+v", id, got, was)
 		}
 	}
@@ -150,7 +150,7 @@ func TestBuildKeepsTierRates(t *testing.T) {
 	if got, want := tab.Models["openai.gpt-6-astra"], (config.ModelPrice{InputPer1K: 0.011, OutputPer1K: 0.055}); got != want {
 		t.Errorf("standard %+v, want %+v", got, want)
 	}
-	if got, want := tab.Tiers["openai.gpt-6-astra"], map[string]config.ModelPrice{"ultrafast": {InputPer1K: 0.066, OutputPer1K: 0.33}}; len(got) != 1 || got["ultrafast"] != want["ultrafast"] {
+	if got, want := tab.Tiers["openai.gpt-6-astra"], map[string]config.ModelPrice{"ultrafast": {InputPer1K: 0.066, OutputPer1K: 0.33, CacheReadPer1K: 0.0066}}; len(got) != 1 || got["ultrafast"] != want["ultrafast"] {
 		t.Errorf("tiers %+v, want %+v", got, want)
 	}
 	_, src, _, _ := build(items, models)
@@ -235,5 +235,69 @@ func TestBagKeyFallbackOnlyWhenUnique(t *testing.T) {
 	}
 	if _, ok := tab.Models["acme.3-turbo-v1:0"]; ok || len(miss) != 1 || miss[0].ID != "acme.3-turbo-v1:0" {
 		t.Errorf("an ambiguous bag key must match nothing: %+v %+v", tab.Models, miss)
+	}
+}
+
+// Prompt-cache rates are kept (count-prompt-cache D1): Claude's as the Price
+// List listed them for ap-northeast-1 in Dec 2026, regional before global and
+// the shortest write duration (the default 5 minutes over 1 hour); Ergo's mantle rows, worded without "input";
+// batch and long-context cache rows left out.
+func TestBuildKeepsCacheRates(t *testing.T) {
+	row := func(usage, inference, model, unit, usd string) string {
+		return `{"product":{"attributes":{"regionCode":"ap-northeast-1","inferenceType":"` + inference + `","usagetype":"` + usage + `","model":"` + model + `"}},"terms":{"OnDemand":{"t":{"priceDimensions":{"d":{"unit":"` + unit + `","pricePerUnit":{"USD":"` + usd + `"}}}}}},"publicationDate":"2026-12-01T00:00:00Z"}`
+	}
+	items := []string{
+		row("APN1-MP:APN1_InputTokenCount-Units", "Input tokens", "Claude Sonnet 4.5", "1M tokens", "3.3000000000"),
+		row("APN1-MP:APN1_OutputTokenCount-Units", "Output tokens", "Claude Sonnet 4.5", "1M tokens", "16.5000000000"),
+		row("APN1-MP:APN1_CacheReadInputTokenCount-Units", "Prompt cache read input tokens", "Claude Sonnet 4.5", "1M tokens", "0.3300000000"),
+		row("APN1-MP:APN1_CacheReadInputTokenCount_Global-Units", "Prompt cache read input tokens", "Claude Sonnet 4.5", "1M tokens", "0.3000000000"),
+		row("APN1-MP:APN1_CacheWriteInputTokenCount-Units", "Prompt cache write input tokens", "Claude Sonnet 4.5", "1M tokens", "4.1250000000"),
+		row("APN1-MP:APN1_CacheWrite1hInputTokenCount-Units", "Prompt cache write input tokens", "Claude Sonnet 4.5", "1M tokens", "6.6000000000"),
+		row("APN1-MP:APN1_input_tokens_global_standard-Units", "Input tokens", "Claude Haiku 5.5", "1M tokens", "0.1000000000"),
+		row("APN1-MP:APN1_output_tokens_global_standard-Units", "Output tokens", "Claude Haiku 5.5", "1M tokens", "0.5000000000"),
+		row("APN1-MP:APN1_cache_read_tokens_global_standard-Units", "Prompt cache read input tokens", "Claude Haiku 5.5", "1M tokens", "0.0100000000"),
+		row("APN1-MP:APN1_cache_read_tokens_long_ctx_global_standard-Units", "Prompt cache read input tokens", "Claude Haiku 5.5", "1M tokens", "0.0500000000"),
+		row("APN1-amazon.ergo-1.0-mantle-input-tokens-standard", "Input tokens", "Amazon Ergo 1.0", "1K tokens", "0.0011000000"),
+		row("APN1-amazon.ergo-1.0-mantle-output-tokens-standard", "Output tokens", "Amazon Ergo 1.0", "1K tokens", "0.0044000000"),
+		row("APN1-amazon.ergo-1.0-mantle-cache-read-tokens-standard", "Cache read tokens", "Amazon Ergo 1.0", "1K tokens", "0.0000330000"),
+		row("APN1-amazon.ergo-1.0-mantle-cache-read-tokens-batch", "cache read tokens batch", "Amazon Ergo 1.0", "1K tokens", "0.0000990000"),
+		row("APN1-amazon.ergo-1.0-mantle-cache-write-tokens-30m-standard", "Cache write tokens 30m", "Amazon Ergo 1.0", "1K tokens", "0.0013750000"),
+	}
+	models := []Model{
+		{ID: "anthropic.claude-sonnet-4-5-20250929-v1:0", Name: "Claude Sonnet 4.5", Outputs: []string{"TEXT"}},
+		{ID: "anthropic.claude-haiku-5-5", Name: "Claude Haiku 5.5", Outputs: []string{"TEXT"}},
+		{ID: "amazon.ergo-1.0", Name: "Ergo 1.0", Outputs: []string{"TEXT"}},
+	}
+	tab, miss, err := Build(items, models)
+	if err != nil || len(miss) > 0 {
+		t.Fatalf("err %v, unmatched %v", err, miss)
+	}
+	for id, want := range map[string]config.ModelPrice{
+		"anthropic.claude-sonnet-4-5-20250929-v1:0": {InputPer1K: 0.0033, OutputPer1K: 0.0165, CacheReadPer1K: 0.00033, CacheWritePer1K: 0.004125},
+		"anthropic.claude-haiku-5-5":                {InputPer1K: 0.0001, OutputPer1K: 0.0005, CacheReadPer1K: 0.00001},
+		"amazon.ergo-1.0":                           {InputPer1K: 0.0011, OutputPer1K: 0.0044, CacheReadPer1K: 0.000033, CacheWritePer1K: 0.001375},
+	} {
+		if got := tab.Models[id]; got != want {
+			t.Errorf("%s: %+v, want %+v", id, got, want)
+		}
+	}
+	// A cache row alone doesn't price a model.
+	tab, miss, _ = Build(items[2:4], models[:1])
+	if len(tab.Models) != 0 || len(miss) != 1 {
+		t.Errorf("cache rows alone priced %+v", tab.Models)
+	}
+}
+
+func TestWriteMinutes(t *testing.T) {
+	for usage, want := range map[string]int{
+		"apn1-mp:apn1_cache_write_tokens_standard-units":              5,
+		"apn1-mp:apn1_cache_write_tokens_1h_global_standard-units":    60,
+		"apn1-mp:apn1_cachewrite1hinputtokencount-units":              60,
+		"apn1-amazon.ergo-1.0-mantle-cache-write-tokens-30m-standard": 30,
+		"use1-nova2.0lite-cache-write-input-token-count":              5,
+	} {
+		if got := writeMinutes(usage); got != want {
+			t.Errorf("%s: %d, want %d", usage, got, want)
+		}
 	}
 }

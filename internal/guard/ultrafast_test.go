@@ -35,7 +35,7 @@ func TestUltrafastUnseenReportedOnce(t *testing.T) {
 	if reads != 0 {
 		t.Fatalf("read %d times without watched regions", reads)
 	}
-	h.g.Fast.MantleRegions = []string{"us-east-1"}
+	h.g.Fast.MetricRegions = []string{"us-east-1"}
 	// The trail showed 444455556666's ultrafast calls yesterday.
 	yesterday := h.now.UTC().Add(-24 * time.Hour)
 	if err := h.g.Fast.Engine.Store.PutMeta(context.Background(), "ultrafast_seen", activity.UltrafastSeen{yesterday.Format("2006-01-02"): {"444455556666|openai.gpt-6.1-sol": true}}); err != nil {

@@ -98,3 +98,19 @@ func TestVersionsFlagsFailEarly(t *testing.T) {
 		}
 	}
 }
+
+// The stack's MetricRegions is checked with --metric-regions; without it,
+// preflight says what goes uncounted (count-prompt-cache D3).
+func TestPreflightMetricRegions(t *testing.T) {
+	var out bytes.Buffer
+	if err := preflightMetrics(context.Background(), nil, " , ", &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "--metric-regions") || !strings.Contains(got, "prompt-cache tokens are counted only from the bill") {
+		t.Fatalf("output %q", got)
+	}
+	var errb bytes.Buffer
+	if err := run(context.Background(), []string{"preflight", "--mantle-regions", "us-east-1", "x.json"}, &out, &errb); err == nil || !strings.Contains(err.Error(), "mantle-regions") {
+		t.Fatalf("the old flag must be refused: %v", err)
+	}
+}

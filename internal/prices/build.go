@@ -49,7 +49,7 @@ type Table struct {
 }
 
 // Basis describes which rates a table holds.
-const Basis = "On-demand standard (regional) input and output token rates, USD per 1,000 tokens, with flex, priority, and ultrafast rates as tier prices. Excludes batch, reserved, long-context, latency-optimized, and prompt-cache rates. Where only a global rate is listed, that rate is used."
+const Basis = "On-demand standard (regional) input, output, and prompt-cache read and write token rates, USD per 1,000 tokens, with flex, priority, and ultrafast rates as tier prices. Where cache writes are listed for several cache durations, the shortest (the default 5-minute write where listed) is used. Excludes batch, reserved, long-context, and latency-optimized rates. Where only a global rate is listed, that rate is used."
 
 // Source names where a table's prices come from.
 const Source = "AWS Price List API, service codes AmazonBedrock and AmazonBedrockFoundationModels, every region, matched to model ids from bedrock list-foundation-models and the bedrock-mantle model list in every enabled region"
@@ -64,7 +64,7 @@ type Unmatched struct {
 }
 
 var (
-	skipUsage = []string{"batch", "reserved", "long_ctx", "cache", "latency", "tpm"}
+	skipUsage = []string{"batch", "reserved", "long_ctx", "latency", "tpm"}
 	// TierNames are the service tiers priced apart from the standard tier,
 	// as the Price List's usage types and inference types name them
 	// (add-tier-pricing D1).
@@ -73,9 +73,9 @@ var (
 	parens     = regexp.MustCompile(`\(.*?\)`)
 	nonAlnum   = regexp.MustCompile(`[^a-z0-9]+`)
 	// usageModel is a usage type's model part after its region prefix (USE1-,
-	// APN1-, EUW2-, ...). A marketplace usage type whose part starts with the
+	// APN1-, EUW2-, ...), before the token direction or cache kind. A marketplace usage type whose part starts with the
 	// prefix again (USE1_input_tokens...) names no model (usageNoModel).
-	usageModel   = regexp.MustCompile(`^[A-Z]+[0-9]*-(?:MP:)?(.+?)-(?:input|output)-tokens`)
+	usageModel   = regexp.MustCompile(`^[A-Z]+[0-9]*-(?:MP:)?(.+?)-(?:input|output|cache-read|cache-write)-tokens`)
 	usageNoModel = regexp.MustCompile(`^[A-Z]+[0-9]*_`)
 	// usageMantle and usageModality are a usage type's model part's -mantle
 	// suffix and a speech or text segment right before the token direction
@@ -137,9 +137,28 @@ type priceList struct {
 type rate struct {
 	v     float64
 	usage string
+	// mins is a cache write's cache duration in minutes, 5 when the usage
+	// type names none (count-prompt-cache D1).
+	mins int
 }
 
-type rates struct{ in, out map[bool][]rate } // keyed by "is a global rate"
+// rates are a model's rates, each keyed by "is a global rate": input, output,
+// and prompt-cache reads and writes (count-prompt-cache D1).
+type rates struct{ in, out, cr, cw map[bool][]rate }
+
+func newRates() *rates {
+	return &rates{in: map[bool][]rate{}, out: map[bool][]rate{}, cr: map[bool][]rate{}, cw: map[bool][]rate{}}
+}
+
+// price is the rates picked into a price: the regional rate where listed,
+// the highest seen. Cache rates are zero when none is listed.
+func (r *rates) price() config.ModelPrice {
+	in, _ := pick(r.in)
+	out, _ := pick(r.out)
+	cr, _ := pick(r.cr)
+	cw, _ := pick(shortest(r.cw))
+	return config.ModelPrice{InputPer1K: in, OutputPer1K: out, CacheReadPer1K: cr, CacheWritePer1K: cw}
+}
 
 // RateSource names the Price List usage types that set a model's input and output
 // prices in a region, so a publish can say where a large raise came from.
@@ -172,8 +191,9 @@ func build(priceItems []string, models []Model) (*Table, map[string]RateSource, 
 		a := p.Product.Attributes
 		usage := a["usagetype"]
 		lu := strings.ToLower(usage)
+		cache := cacheKind(a["inferenceType"], usage)
 		input, ok := direction(a["inferenceType"], usage)
-		if !ok || containsAny(lu, skipUsage) || containsAny(strings.ToLower(a["inferenceType"]), skipUsage) {
+		if (cache == "" && !ok) || containsAny(lu, skipUsage) || containsAny(strings.ToLower(a["inferenceType"]), skipUsage) {
 			continue
 		}
 		global := strings.Contains(lu, "global") || strings.Contains(strings.ToLower(a["inferenceType"]), "global")
@@ -229,13 +249,18 @@ func build(priceItems []string, models []Model) (*Table, map[string]RateSource, 
 				for k := range keys {
 					r := into[k]
 					if r == nil {
-						r = &rates{in: map[bool][]rate{}, out: map[bool][]rate{}}
+						r = newRates()
 						into[k] = r
 					}
-					if input {
-						r.in[global] = append(r.in[global], rate{per1k, usage})
-					} else {
-						r.out[global] = append(r.out[global], rate{per1k, usage})
+					switch {
+					case cache == cacheRead:
+						r.cr[global] = append(r.cr[global], rate{v: per1k, usage: usage})
+					case cache == cacheWrite:
+						r.cw[global] = append(r.cw[global], rate{per1k, usage, writeMinutes(lu)})
+					case input:
+						r.in[global] = append(r.in[global], rate{v: per1k, usage: usage})
+					default:
+						r.out[global] = append(r.out[global], rate{v: per1k, usage: usage})
 					}
 				}
 			}
@@ -264,9 +289,9 @@ func build(priceItems []string, models []Model) (*Table, map[string]RateSource, 
 			miss = append(miss, Unmatched{ID: m.ID, Name: m.Name})
 			continue
 		}
-		in, inUsage := pick(r.in)
-		out, outUsage := pick(r.out)
-		t.Models[m.ID] = config.ModelPrice{InputPer1K: in, OutputPer1K: out}
+		_, inUsage := pick(r.in)
+		_, outUsage := pick(r.out)
+		t.Models[m.ID] = r.price()
 		sources[m.ID] = RateSource{In: inUsage, Out: outUsage}
 		// A tier is priced from the rows under the same name the standard
 		// price matched (add-tier-pricing D1).
@@ -275,19 +300,83 @@ func build(priceItems []string, models []Model) (*Table, map[string]RateSource, 
 			if c == nil || len(c.in) == 0 || len(c.out) == 0 {
 				continue
 			}
-			in, _ := pick(c.in)
-			out, _ := pick(c.out)
 			if t.Tiers == nil {
 				t.Tiers = map[string]map[string]config.ModelPrice{}
 			}
 			if t.Tiers[m.ID] == nil {
 				t.Tiers[m.ID] = map[string]config.ModelPrice{}
 			}
-			t.Tiers[m.ID][tier] = config.ModelPrice{InputPer1K: in, OutputPer1K: out}
+			t.Tiers[m.ID][tier] = c.price()
 		}
 	}
 	sort.Slice(miss, func(i, j int) bool { return miss[i].ID < miss[j].ID })
 	return t, sources, miss, nil
+}
+
+// Prompt-cache rate kinds (count-prompt-cache D1).
+const (
+	cacheRead  = "read"
+	cacheWrite = "write"
+)
+
+// cacheKind says whether a Price List entry is a prompt-cache read or write
+// rate, in any wording ("Prompt cache read input tokens", "Cache write tokens
+// 30m", or a usage type like APN1-MP:APN1_CacheWrite1hInputTokenCount-Units),
+// or "" for neither. Every cache duration is a write.
+func cacheKind(inferenceType, usage string) string {
+	s := strings.ToLower(inferenceType + " " + usage)
+	if !strings.Contains(s, "cache") {
+		return ""
+	}
+	switch {
+	case strings.Contains(s, "read"):
+		return cacheRead
+	case strings.Contains(s, "write"):
+		return cacheWrite
+	}
+	return ""
+}
+
+// writeDuration is a cache write usage type's cache duration, as in
+// cache_write_tokens_1h, cache-write-tokens-30m, or CacheWrite1hInputTokenCount.
+var writeDuration = regexp.MustCompile(`write[-_]?(?:tokens[-_])?([0-9]+)([mh])`)
+
+// writeMinutes is a lowercased cache write usage type's cache duration in
+// minutes: 5, the default, when it names none.
+func writeMinutes(usage string) int {
+	m := writeDuration.FindStringSubmatch(usage)
+	if m == nil {
+		return 5
+	}
+	n, _ := strconv.Atoi(m[1])
+	if m[2] == "h" {
+		n *= 60
+	}
+	return n
+}
+
+// shortest keeps the cache write rates of the shortest cache duration listed
+// (count-prompt-cache D1): metrics count writes of every duration together,
+// and most calls use the default, so a longer duration's higher rate would
+// overestimate them.
+func shortest(m map[bool][]rate) map[bool][]rate {
+	least := 0
+	for _, rs := range m {
+		for _, x := range rs {
+			if least == 0 || x.mins < least {
+				least = x.mins
+			}
+		}
+	}
+	out := map[bool][]rate{}
+	for g, rs := range m {
+		for _, x := range rs {
+			if x.mins == least {
+				out[g] = append(out[g], x)
+			}
+		}
+	}
+	return out
 }
 
 // direction says whether a Price List entry is an input or output token rate:
@@ -513,8 +602,7 @@ func Highest(regions map[string]map[string]config.ModelPrice) []ModelHigh {
 	hi := map[string]config.ModelPrice{}
 	for _, models := range regions {
 		for id, p := range models {
-			h := hi[id]
-			hi[id] = config.ModelPrice{InputPer1K: max(h.InputPer1K, p.InputPer1K), OutputPer1K: max(h.OutputPer1K, p.OutputPer1K)}
+			hi[id] = hi[id].Max(p)
 		}
 	}
 	out := make([]ModelHigh, 0, len(hi))
