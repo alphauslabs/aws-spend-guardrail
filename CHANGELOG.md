@@ -4,6 +4,8 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+## [v0.2.25] - 2026-12-02
+
 ### Upgrade
 1. Update the CLI, then rerun `guardrail setup` for each payer org. It adds the `account_daily_costs` table to the inbox; the inbox's events are unchanged.
 2. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 10).
