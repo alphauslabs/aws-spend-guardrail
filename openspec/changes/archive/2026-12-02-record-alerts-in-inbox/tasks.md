@@ -13,7 +13,7 @@
 
 ## 3. Live check (e2e, with the user's OK)
 
-- [ ] 3.1 Deploy this build to e2e and confirm an `alert` event in the inbox matches the next alert email word for word (for example the next price publish summary, or an alert recipient change).
+- [x] 3.1 Deploy this build to e2e and confirm an `alert` event in the inbox matches the next alert email word for word (for example the next price publish summary, or an alert recipient change). Done 2026-12-02 with v0.2.24: a stack GuardVersion label briefly set to `v0.2.24-alert-check` produced the alert `[339712710400] guardrail: stack GuardVersion label is stale` at 11:12:05 UTC, recorded as an `alert` event marked delivered; the user confirmed the email matches. The label was set back to v0.2.24.
 
 ## Workflow follow-up
 
