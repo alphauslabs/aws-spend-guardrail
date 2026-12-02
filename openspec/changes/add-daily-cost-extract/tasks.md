@@ -25,4 +25,4 @@
 ## Workflow follow-up
 
 - Release as the next guard version when the user asks, then archive.
-- Then propose the learning agent's version 1 (forecast and propose raises; ask about unusual spend), reading from `daily_costs`.
+- Then propose the learning agent's version 1, in this order: auditor checks over the guard's own events and config versions (they need no extract, and would have caught the 2026-12-01 wrong lift fixed by `fix-stale-raise-lift`), then forecasts with raise proposals, then questions about unusual spend, reading from `daily_costs`. The plan is in the design page's "Learning agent, version 1" section.
