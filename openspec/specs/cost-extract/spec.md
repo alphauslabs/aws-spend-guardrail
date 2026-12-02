@@ -10,7 +10,7 @@ The guard SHALL extract costs only when the stack parameter `ExportDailyCosts` i
 
 #### Scenario: A stack without the parameter extracts nothing
 - **WHEN** a guard runs on a stack whose `ExportDailyCosts` is `false` or unset
-- **THEN** it makes no Cost Explorer request for the extract and writes no `daily_costs` rows
+- **THEN** it makes no Cost Explorer request for the extract and writes no `account_daily_costs` rows
 
 #### Scenario: Turning it off stops new rows
 - **WHEN** `ExportDailyCosts` is changed from `true` to `false`
@@ -56,7 +56,7 @@ A failure to read Cost Explorer or to write to Jennah SHALL NOT delay or prevent
 - **THEN** the run's other work completes, the days not written are extracted again on the next run, and no day is lost
 
 ### Requirement: Extracted rows are kept for 400 days
-The `daily_costs` table SHALL declare a retention of 400 days on the row's day, the same period as inbox events.
+The `account_daily_costs` table SHALL declare a retention of 400 days on the row's day, the same period as inbox events.
 
 #### Scenario: An old row expires
 - **WHEN** a row's day is more than 400 days in the past
