@@ -24,7 +24,7 @@ Alternatives: keep `daily_costs` and accept the cap (every payer org's table wou
 
 ### D2. No index on day
 
-An index is its own key-ordered structure, so an index led by `day` writes at its end exactly like the table did. Reading one day across all accounts scans the payer org's table: at e2e's size (about 16,000 rows a year) that is trivial, and a 1,000-account org's table (about 14 million rows over 400 days) would be a slow read, not a write limit. If a reader needs per-day reads at that scale, an index led by a spread column (for example `breakdown, value, day` is no better; `account_id` already leads the table) or a separate daily rollup can be added in its own change.
+An index is its own key-ordered structure, so an index led by `day` writes at its end exactly like the table did. Reading one day across all accounts scans the payer org's table: at e2e's size (about 16,000 rows a year) that is trivial, and a 1,000-account org's table (about 14 million rows over 400 days) would be a slow read, not a write limit. If a reader needs per-day reads at that scale, the fix is a separate daily rollup table (one row per day per breakdown value, a few hundred rows a day), added in its own change; any index that starts with `day` would bring the hotspot back.
 
 ### D3. Progress under a new name, so the extract starts again
 
