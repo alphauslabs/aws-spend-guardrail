@@ -435,7 +435,7 @@ The daily heartbeat's id SHALL be derived from its date and its content, so a se
 - **THEN** the inbox holds both daily heartbeats, and no event is left undeliverable
 
 ### Requirement: The inbox holds the daily cost extract
-The inbox dataset SHALL declare an `account_daily_costs` table keyed by account, then day, breakdown, and value, so that writes for many accounts spread across the table instead of all landing at its end. It SHALL be written only by the guard's writer key and read with its reader key. Its layout SHALL be versioned in this repo like the other tables, and `guardrail setup` SHALL add it to an existing inbox without changing the inbox's other tables or rows. A `daily_costs` table left in an inbox by an earlier release SHALL be left as it is and no longer written.
+The inbox dataset SHALL declare an `account_daily_costs` table keyed by account, then day, breakdown, and value, so that writes for many accounts spread across the table instead of all landing at its end. It SHALL be written only by the guard's writer key and read with its reader key. Its layout SHALL be versioned in this repo like the other tables, and `guardrail setup` SHALL add it to an existing inbox without changing the inbox's other tables or rows.
 
 #### Scenario: Setup on an existing inbox adds the table
 - **WHEN** `guardrail setup` runs for a payer org whose inbox predates the table
@@ -448,6 +448,9 @@ The inbox dataset SHALL declare an `account_daily_costs` table keyed by account,
 #### Scenario: The table's key leads with the account
 - **WHEN** the table is declared
 - **THEN** its primary key is account id, day, breakdown, and value, in that order
+
+### Requirement: An earlier daily_costs table is left unused
+A `daily_costs` table left in an inbox by an earlier release SHALL be left as it is, with its rows, and no longer written.
 
 #### Scenario: An inbox with the earlier table
 - **WHEN** `guardrail setup` runs for a payer org whose inbox has the earlier `daily_costs` table
