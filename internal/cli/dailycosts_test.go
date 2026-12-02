@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -43,7 +44,8 @@ func TestSetupAddsDailyCostsToAnExistingInbox(t *testing.T) {
 	for _, tbl := range sch.GetTables() {
 		names = append(names, tbl.GetName())
 	}
-	if strings.Join(names, ",") != "events,daily_costs" {
+	sort.Strings(names) // the fake lists tables in map order
+	if strings.Join(names, ",") != "daily_costs,events" {
 		t.Fatalf("inbox tables %v", names)
 	}
 	if rows := f.Rows(inbox, schema.EventsTable); len(rows) != 1 {
