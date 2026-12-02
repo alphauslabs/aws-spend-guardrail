@@ -141,6 +141,7 @@ func setup(ctx context.Context) *app {
 		LooseningWindow:    envDuration("LOOSENING_APPROVAL_WINDOW"),
 		LooseningDelay:     envDuration("LOOSENING_DELAY"),
 		AlertEmail:         os.Getenv("ALERT_EMAIL"), // optional
+		ExportDailyCosts:   os.Getenv("EXPORT_DAILY_COSTS") == "true",
 	}
 	// Account names for alerts and loosening approvals
 	// (add-account-names-in-alerts), cached for the life of this function
@@ -167,6 +168,10 @@ func setup(ctx context.Context) *app {
 			Keys:   []guard.GuardKey{{Name: "reader", Key: reader}, {Name: "writer", Key: writer}},
 			Prices: reader,
 			Spend:  &awsx.CostExplorer{API: costexplorer.NewFromConfig(cfg)},
+			// The daily cost extract (add-daily-cost-extract): off unless the
+			// stack's ExportDailyCosts is true.
+			Costs:    &awsx.CostExplorer{API: costexplorer.NewFromConfig(cfg)},
+			CostSink: &jennah.CostWriter{Client: writer, DatasetID: schema.InboxDatasetID(mspID, payer)},
 		},
 		consumer: &outbox.Consumer{Jennah: writer, Inbox: reader, DatasetID: schema.InboxDatasetID(mspID, payer)},
 	}

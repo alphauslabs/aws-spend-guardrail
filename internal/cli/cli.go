@@ -87,10 +87,14 @@ func (c *CLI) Setup(ctx context.Context) error {
 			}
 			changed = true
 			fmt.Fprintf(c.Out, "declared tables in %s (layout version %d)\n", d.id, schema.LayoutVersion)
+			existed := map[string]bool{}
+			for _, t := range have.GetTables() {
+				existed[t.GetName()] = true
+			}
 			for _, ts := range resp.GetTables() {
 				rc := ts.GetRetentionChange()
-				if rc == nil {
-					continue
+				if rc == nil || !existed[ts.GetName()] {
+					continue // a new table has no rows to remove
 				}
 				msg := fmt.Sprintf("%s: retention %s -> %s", ts.GetName(), retentionLabel(rc.GetFrom()), retentionLabel(rc.GetTo()))
 				if rc.GetRemovesRows() {

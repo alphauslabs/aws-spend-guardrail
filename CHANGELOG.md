@@ -4,6 +4,17 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+### Upgrade
+1. Update the CLI, then rerun `guardrail setup` for each payer org. It adds the `daily_costs` table to the inbox; the inbox's events are unchanged.
+2. Update the stack's template and package, as in [upgrading](docs/upgrade.md). The template revision is now 10. A guard of this release on an older template keeps running but alerts that its template is older than it needs.
+3. Optional: set `ExportDailyCosts=true` on the stack to turn the daily cost extract on.
+
+### Added
+- A daily cost extract, off by default. With the new stack parameter `ExportDailyCosts` set to `true`, the guard writes each account's daily unblended and amortized cost by service, by region, and by record type from Cost Explorer to the inbox's new `daily_costs` table, with a one-time backfill of up to 12 months. Each daily run writes the last 14 days again, and in the first 5 days of a month the previous month. It makes at most 30 Cost Explorer requests on the daily run and 10 on any other run, about 1 to 2 USD a month, never affects budgets or freezes, and alerts once if it falls more than 3 days behind. The heartbeat reports its progress. See [daily cost extract](docs/operating.md#daily-cost-extract).
+
+### Security-relevant
+- With `ExportDailyCosts` on, the guard sends each account's daily cost by service, region, and record type to the payer org's Jennah inbox, with the writer key it already holds. Off by default. No IAM permissions change: the guard role already reads Cost Explorer.
+
 ## [v0.2.22] - 2026-12-02
 
 ### Upgrade

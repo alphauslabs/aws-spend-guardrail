@@ -134,3 +134,38 @@ func TestPricesTables(t *testing.T) {
 		t.Fatalf("prices tables: %v", tabs)
 	}
 }
+
+// The daily cost extract's table (add-daily-cost-extract D3): its columns, its
+// key, and the inbox's 400-day retention on the cost's day.
+func TestDailyCostsTable(t *testing.T) {
+	var tbl *datastorev1.TableDeclaration
+	for _, d := range InboxTables() {
+		if d.GetName() == DailyCostsTable {
+			tbl = d
+		}
+	}
+	if tbl == nil {
+		t.Fatal("inbox declares no daily_costs table")
+	}
+	got := columns(InboxTables(), DailyCostsTable)
+	for name, typ := range map[string]datastorev1.ColumnType{
+		ColDay:           datastorev1.ColumnType_COLUMN_TYPE_TIMESTAMP,
+		ColAccountID:     datastorev1.ColumnType_COLUMN_TYPE_STRING,
+		ColBreakdown:     datastorev1.ColumnType_COLUMN_TYPE_STRING,
+		ColValue:         datastorev1.ColumnType_COLUMN_TYPE_STRING,
+		ColUnblendedUSD:  datastorev1.ColumnType_COLUMN_TYPE_FLOAT64,
+		ColAmortizedUSD:  datastorev1.ColumnType_COLUMN_TYPE_FLOAT64,
+		ColExtractedAt:   datastorev1.ColumnType_COLUMN_TYPE_TIMESTAMP,
+		ColLayoutVersion: datastorev1.ColumnType_COLUMN_TYPE_INT64,
+	} {
+		if got[name] != typ {
+			t.Errorf("daily_costs.%s: declared %v, want %v", name, got[name], typ)
+		}
+	}
+	if k := strings.Join(tbl.GetPrimaryKey(), ","); k != "day,account_id,breakdown,value" {
+		t.Errorf("primary key %s", k)
+	}
+	if r := tbl.GetRetention(); r.GetColumn() != ColDay || r.GetDays() != InboxRetentionDays {
+		t.Errorf("retention %v", r)
+	}
+}

@@ -21,6 +21,8 @@ Metadata:
         Parameters: [EnableAIGuard, TrailBucket, TrailPrefix, TrailKmsKeyArn, MantleRegions]
       - Label: { default: Shared price publishing (optional; one payer org per enterprise) }
         Parameters: [PublishSharedPrices, PricePublisherSecretArn]
+      - Label: { default: Daily cost extract (optional) }
+        Parameters: [ExportDailyCosts]
 
 Parameters:
   MSPId:
@@ -114,6 +116,11 @@ Parameters:
     Default: ""
     AllowedPattern: "^(arn:aws[a-z-]*:secretsmanager:[a-z0-9-]+:[0-9]{12}:secret:.+)?$"
     Description: Secrets Manager secret holding the price publisher API key (read and write guardrail.prices only). Required when PublishSharedPrices is true.
+  ExportDailyCosts:
+    Type: String
+    Default: "false"
+    AllowedValues: ["true", "false"]
+    Description: When true, the guard writes each account's daily cost by service, region, and record type from Cost Explorer to the payer org's Jennah inbox (daily_costs), with a one-time backfill of up to 12 months. This sends account ids and daily cost totals out of the payer account, and costs about 1 to 2 USD a month in Cost Explorer requests (see docs/install.md).
 
 Rules:
   UsEast1Only:
@@ -1009,6 +1016,7 @@ Resources:
           TRAIL_BUCKET: !If [AIGuard, !Ref TrailBucket, ""]
           MANTLE_REGIONS: !If [AIGuard, !Ref MantleRegions, ""]
           PRICE_PUBLISHER_SECRET_ARN: !If [PricePublishing, !Ref PricePublisherSecretArn, ""]
+          EXPORT_DAILY_COSTS: !Ref ExportDailyCosts
           TRAIL_PREFIX: !Ref TrailPrefix
           OUTBOX_QUEUE_URL: !Ref OutboxQueue
           STATE_TABLE: !Ref StateTable
@@ -1019,7 +1027,7 @@ Resources:
           GUARD_VERSION: !Ref GuardVersion
           # Bump with MinTemplateRevision (internal/guard/deployment.go) when the
           # code needs something older templates lack (add-guard-upgrades D2).
-          TEMPLATE_REVISION: "9"
+          TEMPLATE_REVISION: "10"
 
   NotifySubscription:
     Type: AWS::SNS::Subscription

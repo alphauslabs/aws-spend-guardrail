@@ -36,7 +36,9 @@ func (g *Guard) Pull(ctx context.Context) error {
 		return syncErr // nothing configured yet
 	}
 	g.reconcileBlocked(ctx, st.Effective, st.AppliedVersion)
-	return errors.Join(syncErr, g.Reconcile(ctx, st.Effective))
+	err = errors.Join(syncErr, g.Reconcile(ctx, st.Effective))
+	g.extractAfter(ctx, false) // last, and never the run's error
+	return err
 }
 
 // OutageReminder is how often an ongoing config refresh failure is alerted

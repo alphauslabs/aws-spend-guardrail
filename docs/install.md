@@ -77,6 +77,7 @@ Within 5 minutes the guard pulls the config and creates one budget per scope. Wa
 | `MantleRegions` | empty | Regions whose `bedrock-mantle` usage the AI guard counts, comma-separated. Each needs an observability sink in the payer account; see [mantle calls](ai-guard.md#mantle-calls). |
 | `PublishSharedPrices` | `false` | When `true`, the guard publishes the enterprise's shared AI prices daily ([publishing on a schedule](operating.md#publishing-on-a-schedule)). Turn it on in one payer org per enterprise. |
 | `PricePublisherSecretArn` | empty | Secret holding the price publisher key. Required when `PublishSharedPrices` is `true`. |
+| `ExportDailyCosts` | `false` | When `true`, the guard writes each account's daily cost to the payer org's Jennah inbox, for analysis such as the planned learning agent ([daily cost extract](operating.md#daily-cost-extract)). Off by default, because it sends spend data out of the payer account. |
 | `ReactToAccountEvents` | `false` | When `true`, a new, invited, or moved account is checked within minutes instead of at the daily run. Only works when a CloudTrail trail in the payer account records management events; without one, account events never reach EventBridge, and the daily check is the only one. |
 
 The approval settings are stack parameters on purpose: changing them takes a stack update in the payer account, which a Jennah credential can't do.
@@ -208,6 +209,7 @@ After a dry-run period whose `would_freeze` events match what you expect, publis
 - **Each dry-run scope** has a plain budget with a notification and no action, which costs nothing in its basic form. Going back from `enforce` to `dry-run` removes the action.
 - **The function, queue, table, and topics** run a few minutes a day and cost cents a month.
 - **Cost Explorer reads** cost $0.01 each. The guard makes them only to decide whether a raised ceiling lifts a freeze (at most about once an hour per frozen scope, and none while the scope's budget already shows spend over the new threshold), and about once an hour after it changes a budget, until the budget reports spend again: at most 48 hours for a scope with no spend, and for as long as the budget lags for a scope that is spending (see [Operating](operating.md#when-budgets-reports-no-spend)). A typical org pays cents a month.
+- **The daily cost extract,** when `ExportDailyCosts` is on, makes 3 to 6 Cost Explorer requests a day (about $1 to $2 a month), and at most 30 on the daily run and 10 on any other run. Turning it on costs a one-time backfill of roughly 36 to 72 requests, under $1.
 
 Prefer OU scopes where accounts can share a ceiling: one OU scope is one budget however many accounts it covers, while 100 account scopes enforcing would cost about $300 a month. AWS also allows at most 100 budget actions per account, so a payer org can have at most 100 enforcing scopes; an org with more accounts to protect must group them into OU scopes.
 

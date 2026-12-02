@@ -244,8 +244,8 @@ func TestSecondPayerOrgLeavesPricesAlone(t *testing.T) {
 		!strings.Contains(got, "guardrail.msp_b.210987654321.config,guardrail.prices") {
 		t.Fatalf("output:\n%s", got)
 	}
-	// Only the new payer org's two datasets were declared.
-	if f.Declares != declares+2 {
+	// Only the new payer org's two datasets' tables were declared.
+	if f.Declares != declares+len(schema.ConfigTables())+len(schema.InboxTables()) {
 		t.Fatalf("prices re-declared: %d declarations", f.Declares-declares)
 	}
 }

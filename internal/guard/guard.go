@@ -242,6 +242,9 @@ type Settings struct {
 	// AlertEmail is the stack's own alert recipient. Config can never
 	// unsubscribe it.
 	AlertEmail string
+	// ExportDailyCosts turns on the daily cost extract to Jennah, from the
+	// stack's ExportDailyCosts parameter (add-daily-cost-extract D1).
+	ExportDailyCosts bool
 }
 
 // Guard ties the pieces together.
@@ -272,6 +275,10 @@ type Guard struct {
 	// Spend reads actual cost from Cost Explorer for lift decisions and the
 	// watch on changed budgets. Nil keeps every freeze and skips the watch.
 	Spend SpendSource
+	// Costs and CostSink read daily cost from Cost Explorer and write it to
+	// the inbox for the daily cost extract. Nil turns the extract off.
+	Costs    CostSource
+	CostSink CostSink
 	// PublishPrices publishes the enterprise's shared prices on the
 	// publish_prices task (add-scheduled-price-publish). Nil: this stack
 	// doesn't publish prices.

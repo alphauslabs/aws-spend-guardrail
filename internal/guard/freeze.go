@@ -204,6 +204,7 @@ func (g *Guard) Daily(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
+	g.extractAfter(ctx, true) // last, and never the run's error
 	return errors.Join(errs...)
 }
 

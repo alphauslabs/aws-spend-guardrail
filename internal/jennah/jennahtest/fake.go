@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/alphauslabs/aws-spend-guardrail/internal/jennah"
 	sdk "github.com/alphauslabs/jennah-sdk-go"
@@ -117,6 +118,8 @@ func (s *Server) keyOf(ds string, r *datastorev1.Row, table string) string {
 			parts = append(parts, fmt.Sprintf("%020d", k.Int64Value))
 		case *datastorev1.Value_StringValue:
 			parts = append(parts, k.StringValue)
+		case *datastorev1.Value_TimestampValue:
+			parts = append(parts, k.TimestampValue.AsTime().UTC().Format(time.RFC3339Nano))
 		default:
 			parts = append(parts, "")
 		}

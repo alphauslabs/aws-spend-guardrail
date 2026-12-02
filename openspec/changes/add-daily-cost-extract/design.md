@@ -30,7 +30,7 @@ Alternatives: one query per account grouped by service and region gives the full
 
 `daily_costs` columns: `day` (TIMESTAMP, 00:00 UTC), `account_id` (STRING), `breakdown` (STRING: `service`, `region`, or `record_type`), `value` (STRING), `unblended_usd` and `amortized_usd` (FLOAT64), `extracted_at` (TIMESTAMP), and `layout_version` (INT64). The primary key is (`day`, `account_id`, `breakdown`, `value`), and retention is 400 days on `day`. Rows are written as upserts in batches under the commit size limit, as price chunks are. A row with zero cost in both amounts isn't written.
 
-A value that drops out of a re-extracted day, such as a service whose cost Cost Explorer later moves elsewhere, leaves its old row behind. The re-extract deletes the day's rows for that breakdown that the new response no longer has, in the same commit as the upserts.
+A value that drops out of a re-extracted day, such as a service whose cost Cost Explorer later moves elsewhere, leaves its old row behind. Deleting it would mean reading the day's rows back first to learn their keys, since Jennah deletes only by exact key: a paged read (jennah-sdk-go v0.81.0 has `page_token`; this change bumps the guardrail to it) for each re-extracted day, 14 to 45 days on every daily run. Instead, every row of a day is written in one run with the same `extracted_at`, and readers keep, per day, only the rows with that day's newest `extracted_at`. The extract makes no reads and no deletes; readers page through a day with the same SDK.
 
 ### D4. Written directly, not through the outbox
 
@@ -42,7 +42,7 @@ State keeps `extract_through` (the latest day fully written) and `backfill_from`
 
 - **Daily run:** the window is from the later of (`extract_through` minus 13 days) and the backfill's start, through yesterday (UTC). In the first 5 days of a month, it starts no later than the first of the previous month. A long gap (the guard was off) is covered by starting at `extract_through` plus one day, so nothing is skipped.
 - **Backfill:** while `backfill_done` is false, each run writes the month before `backfill_from`, oldest last, down to 12 months before the first enabled day, or to the oldest month Cost Explorer returns data for. It runs on the 5-minute runs so it finishes within an hour or so instead of 12 days.
-- **Caps:** at most 30 requests on the daily run and 10 on any other run, counting pages. A window that hits the cap is cut at the last complete day and continued on the next run. With 3 queries per window and one or two pages each, a normal day uses 3 to 6 requests: about 1 to 2 USD a month, and a one-time backfill of roughly 36 to 72 requests.
+- **Caps:** at most 30 requests on the daily run and 10 on any other run, counting pages, shared evenly among the three breakdowns so one can't use them all. A window that hits the cap is cut at the last complete day and continued on the next run, including the 5-minute runs, so a capped day doesn't wait a day. With 3 queries per window and one or two pages each, a normal day uses 3 to 6 requests: about 1 to 2 USD a month, and a one-time backfill of roughly 36 to 72 requests.
 
 ### D6. Off the freeze path
 

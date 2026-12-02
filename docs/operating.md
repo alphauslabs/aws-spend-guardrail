@@ -231,6 +231,27 @@ jnh datasets query guardrail.msp_a.123456789012.inbox --table events \
 
 Each line is one event, oldest first. A typical inbox holds a few events a day, so 1,000 lines cover years. If you get exactly 1,000, run it again with a second `--where 'occurred_at>=<the last line's occurred_at>'` and append, dropping the one repeated line.
 
+## Daily cost extract
+
+With the stack parameter `ExportDailyCosts` set to `true`, the guard writes each account's daily cost from Cost Explorer to the payer org's inbox, in the `daily_costs` table. It is off by default. Turning it on is the payer account owner's decision, since it sends these figures out of the payer account:
+
+- one row per day, account, and value of each of three breakdowns: `service`, `region`, and `record_type` (usage, credits, refunds, fees, and tax);
+- each row's unblended and amortized cost in USD, as Cost Explorer reports them, with no record type left out (the same cost types as the guard's budgets);
+- no resource ids, tags, or usage details.
+
+The first run writes the last 14 days, and the following 5-minute runs backfill up to 12 months, a month at a time, usually within an hour. After that, the daily run writes the last 14 days again, since Cost Explorer's figures settle over several days, and in the first 5 days of a month the whole previous month too. A day written again replaces its rows. Rows are kept 400 days, like events.
+
+A value Cost Explorer stops reporting for a day keeps its old row, with an older `extracted_at`. To read a day's current figures, keep only the rows with that day's newest `extracted_at`:
+
+```
+jnh datasets query guardrail.msp_a.123456789012.inbox --table daily_costs \
+  --where 'day=2026-11-30T00:00:00Z' --where 'breakdown=service' -o ndjson
+```
+
+The heartbeat's `cost_extract` field shows the latest day written (`through`), how far the backfill has reached (`backfill_from`), and whether it is done. If the extract falls more than 3 days behind, the guard alerts once. It never affects budgets or freezes: a failed extract is retried on the next run.
+
+To turn it on for an existing payer org, rerun `guardrail setup` for it (which adds the `daily_costs` table), then update the stack with `ExportDailyCosts=true`.
+
 ## AI guard
 
 Turning it on, its caps and rules, and lifting a cutoff are in [AI guard](ai-guard.md). In short: check the trail with `guardrail preflight --ai`, update the stack with `EnableAIGuard=true`, publish an `ai` section in dry-run, then enforce. A cutoff's alert gives its id; lift it by adding the id to `ai.lifts` in a new version, with a reason in `--note`.

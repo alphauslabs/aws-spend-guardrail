@@ -335,6 +335,9 @@ func (g *Guard) heartbeatDetail(ctx context.Context, st *State, snap map[string]
 	if keys != nil {
 		hb["keys"] = keys
 	}
+	// Outside the snapshot, so extract progress alone never writes a change
+	// heartbeat (add-daily-cost-extract D7).
+	hb["cost_extract"] = g.extractStatus(ctx)
 	for k, v := range snap {
 		hb[k] = v
 	}

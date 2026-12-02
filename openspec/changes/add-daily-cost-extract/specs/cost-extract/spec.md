@@ -29,7 +29,7 @@ When the extract is on, the guard SHALL write, for each day and each account in 
 - **THEN** it has rows like any other account
 
 ### Requirement: Recent days are re-extracted until they settle
-Each daily run SHALL re-extract the last 14 complete days. In the first 5 days of a month it SHALL also re-extract every day of the previous month. A re-extracted day SHALL replace the day's earlier rows for the same breakdown and value, and SHALL NOT leave duplicates.
+Each daily run SHALL re-extract the last 14 complete days. In the first 5 days of a month it SHALL also re-extract every day of the previous month. A re-extracted day SHALL replace the day's earlier rows for the same breakdown and value, and SHALL NOT leave duplicates. Every row of a day SHALL carry the time that day was last extracted, the same for all its rows, so a value no longer reported for that day can be told apart by its older time.
 
 #### Scenario: A late adjustment replaces the earlier figure
 - **WHEN** Cost Explorer reports a different amount for a day that was already extracted
@@ -43,7 +43,7 @@ When the extract is first turned on, the guard SHALL backfill daily rows for up 
 - **THEN** the next run continues from the first month not fully written, without rewriting the months already done
 
 ### Requirement: Cost Explorer requests are bounded
-The extract SHALL make at most 30 Cost Explorer requests on a daily run, and at most 10 on any other run while a backfill is in progress, counting every page of a paged response. When a cap stops it, it SHALL continue on the next run. Outside a backfill, it SHALL make no Cost Explorer requests on runs other than the daily run.
+The extract SHALL make at most 30 Cost Explorer requests on a daily run, and at most 10 on any other run, counting every page of a paged response. When a cap stops it, it SHALL continue on the next run. When neither a backfill nor a window cut short by a cap is unfinished, it SHALL make no Cost Explorer requests on runs other than the daily run.
 
 #### Scenario: A large organization pages past the cap
 - **WHEN** a daily extract needs more pages than the cap allows

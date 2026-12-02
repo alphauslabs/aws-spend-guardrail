@@ -15,7 +15,7 @@ import (
 )
 
 // LayoutVersion is the version of the table layouts below.
-const LayoutVersion = 1
+const LayoutVersion = 2
 
 // Config dataset: one table of immutable config versions.
 const (
@@ -162,6 +162,30 @@ func ConfigTables() []*datastorev1.TableDeclaration {
 // keeps a full year plus a month of margin for annual reviews.
 const InboxRetentionDays = 400
 
+// Daily cost extract (add-daily-cost-extract): one row per day, account,
+// breakdown, and value, upserted on each extract of that day.
+const (
+	DailyCostsTable = "daily_costs"
+	ColDay          = "day"        // TIMESTAMP, 00:00 UTC of the cost's day
+	ColAccountID    = "account_id" // STRING
+	ColBreakdown    = "breakdown"  // STRING: service, region, or record_type
+	ColValue        = "value"      // STRING: the service, region, or record type
+	ColUnblendedUSD = "unblended_usd"
+	ColAmortizedUSD = "amortized_usd"
+	// ColExtractedAt is when the row's day was last extracted. Every row of a
+	// day is written in one run with the same time, so a value Cost Explorer
+	// no longer reports for that day keeps an older time: readers keep, per
+	// day, only the rows with the day's newest extracted_at.
+	ColExtractedAt = "extracted_at"
+)
+
+// Breakdowns of the daily cost extract.
+const (
+	BreakdownService    = "service"
+	BreakdownRegion     = "region"
+	BreakdownRecordType = "record_type"
+)
+
 // InboxTables declares the inbox dataset's tables. The config dataset declares
 // no retention: config versions are the record of what was enforced.
 func InboxTables() []*datastorev1.TableDeclaration {
@@ -179,6 +203,20 @@ func InboxTables() []*datastorev1.TableDeclaration {
 		},
 		PrimaryKey: []string{ColEventID},
 		Retention:  &datastorev1.RowRetention{Column: ColOccurredAt, Days: InboxRetentionDays},
+	}, {
+		Name: DailyCostsTable,
+		Columns: []*datastorev1.ColumnDeclaration{
+			col(ColDay, datastorev1.ColumnType_COLUMN_TYPE_TIMESTAMP, false),
+			col(ColAccountID, datastorev1.ColumnType_COLUMN_TYPE_STRING, false),
+			col(ColBreakdown, datastorev1.ColumnType_COLUMN_TYPE_STRING, false),
+			col(ColValue, datastorev1.ColumnType_COLUMN_TYPE_STRING, false),
+			col(ColUnblendedUSD, datastorev1.ColumnType_COLUMN_TYPE_FLOAT64, false),
+			col(ColAmortizedUSD, datastorev1.ColumnType_COLUMN_TYPE_FLOAT64, false),
+			col(ColExtractedAt, datastorev1.ColumnType_COLUMN_TYPE_TIMESTAMP, false),
+			col(ColLayoutVersion, datastorev1.ColumnType_COLUMN_TYPE_INT64, false),
+		},
+		PrimaryKey: []string{ColDay, ColAccountID, ColBreakdown, ColValue},
+		Retention:  &datastorev1.RowRetention{Column: ColDay, Days: InboxRetentionDays},
 	}}
 }
 
