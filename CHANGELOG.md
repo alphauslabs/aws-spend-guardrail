@@ -4,6 +4,8 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+## [v0.2.26] - 2026-12-02
+
 ### Upgrade
 1. Update the stack's template and package, as in [upgrading](docs/upgrade.md). The template's `MantleRegions` parameter is renamed `MetricRegions` (revision 11): pass `MetricRegions` with the value `MantleRegions` had, or leave it empty. The guard of this release alerts until the stack has the new template.
 2. Optionally, to count prompt-cache tokens within minutes, link member accounts' metrics to an observability sink in each region they call Bedrock in, and list those regions in `MetricRegions` (see [prompt caching](docs/ai-guard.md#prompt-caching)). Without it, cache tokens count toward monthly caps from the bill, about a day late.
