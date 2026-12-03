@@ -17,4 +17,4 @@
 
 ## 4. Live check
 
-- [ ] 4.1 Release and deploy to the three payer orgs. In the payer org that hit this, confirm the AI guard starts on the first trail run (heartbeat shows the trail read, one "started" alert), and that `guardrail preflight --ai` with that trail bucket finds the region.
+- [x] 4.1 Release and deploy to the three payer orgs. In the payer org that hit this, confirm the AI guard starts on the first trail run (heartbeat shows the trail read, one "started" alert), and that `guardrail preflight --ai` with that trail bucket finds the region.

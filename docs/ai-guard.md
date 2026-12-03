@@ -215,7 +215,7 @@ You need an **organization trail** that records management events (both read and
    }
    ```
 
-   The guard finds the bucket's region itself, without needing permission for it, so the bucket can be in any region. If the trail was made organization-wide from an existing trail, also let CloudTrail write `AWSLogs/<org id>/*` in the bucket: the trail's files, the management account's included, now land under that path.
+   The bucket's Object Ownership must be **Bucket owner enforced** (ACLs disabled), AWS's default for buckets created since April 2023. With ACLs enabled, the trail files belong to the account whose trail wrote them, and S3 applies the bucket policy only to objects the bucket owner owns, so the guard is refused every file. Switching an older bucket to Bucket owner enforced makes the bucket owner own every file, existing ones included; CloudTrail keeps writing as before. The guard finds the bucket's region itself, without needing permission for it, so the bucket can be in any region. If the trail was made organization-wide from an existing trail, also let CloudTrail write `AWSLogs/<org id>/*` in the bucket: the trail's files, the management account's included, now land under that path.
 
 3. If the trail's files are **encrypted with a KMS key**, set `TrailKmsKeyArn`, and if the key is in another account, add to its key policy:
 

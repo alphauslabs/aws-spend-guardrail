@@ -14,4 +14,4 @@
 
 ## 3. Live check
 
-- [ ] 3.1 Release and deploy to the three payer orgs. In the payer org where the AI guard was turned off, turn it back on, and confirm runs finish within a minute, the backlog in the heartbeat drains, and `pull` runs aren't delayed.
+- [x] 3.1 Release and deploy to the three payer orgs. In the payer org where the AI guard was turned off, turn it back on, and confirm runs finish within a minute, the backlog in the heartbeat drains, and `pull` runs aren't delayed.
