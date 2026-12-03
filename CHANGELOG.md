@@ -4,6 +4,16 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 11).
+
+### Fixed
+- The AI guard starts with a trail bucket in another account and another region, such as a log archive account outside us-east-1. It found the bucket's region with `s3:GetBucketLocation` from us-east-1, which S3 refuses to another account's principal even when the bucket policy allows it; it now reads the region from `HeadBucket`, which needs no permission for it. `guardrail preflight --ai` finds the region the same way. The bucket's policy no longer needs `s3:GetBucketLocation`.
+- When the AI guard fails to start, the guard tries again every minute, on each trail run, instead of only when the function next starts, which could leave it off for hours. It alerts once when it first fails, not again from each new instance, and once when it starts, with how long it was off.
+
+### Security-relevant
+None.
+
 ## [v0.2.27] - 2026-12-03
 
 ### Upgrade

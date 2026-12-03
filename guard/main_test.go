@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/alphauslabs/aws-spend-guardrail/internal/alerttext"
 	"github.com/alphauslabs/aws-spend-guardrail/internal/guard"
 	"github.com/alphauslabs/aws-spend-guardrail/internal/jennah"
 	"github.com/alphauslabs/aws-spend-guardrail/internal/outbox"
@@ -39,12 +38,6 @@ func TestRoute(t *testing.T) {
 	}
 	if _, err := route(json.RawMessage(`{"hello":1}`)); err == nil {
 		t.Error("an unknown event must be refused")
-	}
-}
-
-func TestAINotStartedAlertReadsWell(t *testing.T) {
-	if err := alerttext.Check(aiNotStarted(errors.New("find the region of trail bucket b: access denied"))); err != nil {
-		t.Fatal(err)
 	}
 }
 

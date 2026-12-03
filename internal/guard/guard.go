@@ -270,6 +270,12 @@ type Guard struct {
 	Keys []GuardKey
 	// Fast is the trail-reading fast path. Nil disables it.
 	Fast *FastPath
+	// AIStart builds the fast path; StartAI calls it until it succeeds
+	// (fix-ai-guard-start D2). Nil: the AI guard is off.
+	AIStart func(ctx context.Context) (*FastPath, error)
+	// aiStartAlerted is set once this instance alerted a failed start while
+	// the guard's state couldn't be read.
+	aiStartAlerted bool
 	// Blocks is the AI block policy (add-ai-blocked); nil when the AI guard is
 	// off or the stack's template has none.
 	Blocks BlockPolicy

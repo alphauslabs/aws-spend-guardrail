@@ -210,10 +210,12 @@ You need an **organization trail** that records management events (both read and
      "Sid": "GuardrailReadTrail",
      "Effect": "Allow",
      "Principal": { "AWS": "<guard role arn, from the stack's resources>" },
-     "Action": ["s3:ListBucket", "s3:GetBucketLocation", "s3:GetObject"],
+     "Action": ["s3:ListBucket", "s3:GetObject"],
      "Resource": ["arn:aws:s3:::<bucket>", "arn:aws:s3:::<bucket>/AWSLogs/*"]
    }
    ```
+
+   The guard finds the bucket's region itself, without needing permission for it, so the bucket can be in any region. If the trail was made organization-wide from an existing trail, also let CloudTrail write `AWSLogs/<org id>/*` in the bucket: the trail's files, the management account's included, now land under that path.
 
 3. If the trail's files are **encrypted with a KMS key**, set `TrailKmsKeyArn`, and if the key is in another account, add to its key policy:
 

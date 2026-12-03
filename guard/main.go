@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/alphauslabs/aws-spend-guardrail/internal/activity"
-	"github.com/alphauslabs/aws-spend-guardrail/internal/alerttext"
 	"github.com/alphauslabs/aws-spend-guardrail/internal/awsx"
 	"github.com/alphauslabs/aws-spend-guardrail/internal/guard"
 	"github.com/alphauslabs/aws-spend-guardrail/internal/jennah"
@@ -211,14 +210,10 @@ func setup(ctx context.Context) *app {
 		a.g.Blocks = &awsx.OrgBlockPolicy{API: orgs, PolicyID: id}
 	}
 	if policy := os.Getenv("AI_POLICY_ID"); policy != "" {
-		fast, err := fastPath(ctx, cfg, orgs, policy)
-		if err != nil {
-			// The budget guard keeps working; the AI guard reports why it
-			// can't start.
-			a.g.Alerts.Alert(ctx, "guardrail: AI guard not started", aiNotStarted(err))
-		} else {
-			a.g.Fast = fast
-		}
+		// The budget guard keeps working if the AI guard can't start; the
+		// guard tries again on each trail run (fix-ai-guard-start D2).
+		a.g.AIStart = func(ctx context.Context) (*guard.FastPath, error) { return fastPath(ctx, cfg, orgs, policy) }
+		a.g.StartAI(ctx)
 	}
 	hash, err := awsx.CodeSHA256(ctx, lambdasvc.NewFromConfig(cfg), os.Getenv("AWS_LAMBDA_FUNCTION_NAME"))
 	a.g.SetCodeHash(ctx, hash, err)
@@ -351,16 +346,13 @@ func main() {
 // state table, and the AI cutoff policy.
 func fastPath(ctx context.Context, cfg aws.Config, orgs *organizations.Client, policyID string) (*guard.FastPath, error) {
 	bucket := env("TRAIL_BUCKET")
-	s3c := s3.NewFromConfig(cfg)
-	loc, err := s3c.GetBucketLocation(ctx, &s3.GetBucketLocationInput{Bucket: aws.String(bucket)})
+	// The region from HeadBucket, which works for a bucket in another account
+	// and region (fix-ai-guard-start D1).
+	region, err := awsx.BucketRegion(ctx, s3.NewFromConfig(cfg, func(o *s3.Options) { o.Region = "us-east-1" }), bucket)
 	if err != nil {
 		return nil, fmt.Errorf("find the region of trail bucket %s: %w", bucket, err)
 	}
-	region := string(loc.LocationConstraint)
-	if region == "" {
-		region = "us-east-1"
-	}
-	s3c = s3.NewFromConfig(cfg, func(o *s3.Options) { o.Region = region })
+	s3c := s3.NewFromConfig(cfg, func(o *s3.Options) { o.Region = region })
 	org, err := orgs.DescribeOrganization(ctx, &organizations.DescribeOrganizationInput{})
 	if err != nil {
 		return nil, fmt.Errorf("read the organization id: %w", err)
@@ -405,12 +397,6 @@ func fastPath(ctx context.Context, cfg aws.Config, orgs *organizations.Client, p
 			return awsx.Ultrafast(ctx, cloudwatch.NewFromConfig(cfg, func(o *cloudwatch.Options) { o.Region = region }), from)
 		},
 	}, nil
-}
-
-// aiNotStarted is the alert body when the AI guard can't start; the budget
-// guard keeps working.
-func aiNotStarted(err error) string {
-	return alerttext.WithError("The AI guard could not start, so AI spend is not being watched. The budget guard keeps working. It tries again the next time the function starts.", err)
 }
 
 // templateRevision is the stack template's TEMPLATE_REVISION, or 0 when the

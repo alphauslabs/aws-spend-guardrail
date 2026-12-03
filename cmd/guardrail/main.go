@@ -323,14 +323,11 @@ func preflightAI(ctx context.Context, c awsx.TrailCheck, stdout io.Writer) error
 	if err != nil {
 		return fmt.Errorf("read the organization: %w", err)
 	}
-	s3c := s3.NewFromConfig(cfg)
-	loc, err := s3c.GetBucketLocation(ctx, &s3.GetBucketLocationInput{Bucket: aws.String(c.Bucket)})
+	region, err := awsx.BucketRegion(ctx, s3.NewFromConfig(cfg, func(o *s3.Options) { o.Region = "us-east-1" }), c.Bucket)
 	if err != nil {
 		return fmt.Errorf("find the bucket's region: %w", err)
 	}
-	if r := string(loc.LocationConstraint); r != "" {
-		s3c = s3.NewFromConfig(cfg, func(o *s3.Options) { o.Region = r })
-	}
+	s3c := s3.NewFromConfig(cfg, func(o *s3.Options) { o.Region = region })
 	base := "AWSLogs/" + aws.ToString(org.Organization.Id) + "/"
 	if c.Prefix != "" {
 		base = strings.Trim(c.Prefix, "/") + "/" + base

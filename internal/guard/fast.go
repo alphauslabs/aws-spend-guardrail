@@ -41,6 +41,7 @@ type FastPath struct {
 // Trail runs one tick of the fast path on the config in force. With no AI
 // section in force, it does nothing.
 func (g *Guard) Trail(ctx context.Context) error {
+	g.StartAI(ctx)
 	if g.Fast == nil {
 		return nil
 	}
