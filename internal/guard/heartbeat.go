@@ -139,6 +139,7 @@ func (g *Guard) aiSnapshot(ctx context.Context, cfg *config.ResolvedAI) (map[str
 	var stall struct {
 		LastFile time.Time `json:"last_file"`
 		Stalled  bool      `json:"stalled"`
+		Backlog  int       `json:"backlog"`
 	}
 	trail := map[string]any{"stalled": false}
 	if ok, err := store.GetMeta(ctx, "stall", &stall); err == nil && ok {
@@ -146,6 +147,11 @@ func (g *Guard) aiSnapshot(ctx context.Context, cfg *config.ResolvedAI) (map[str
 		if !stall.LastFile.IsZero() {
 			// The last file's time moves every minute; it is volatile like spend.
 			trail["last_file"] = stall.LastFile.UTC().Format(time.RFC3339)
+		}
+		if stall.Backlog > 0 {
+			// Files left unread at a run's limit; volatile too, so left out
+			// of the digest with last_file (bound-trail-reading D4).
+			trail["backlog"] = stall.Backlog
 		}
 	}
 	ai := map[string]any{"mode": cfg.Mode, "cutoffs": cutoffs, "trail": trail, "unknown_models": unknownModels(cfg)}

@@ -4,6 +4,19 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 11).
+
+### Fixed
+- The AI guard keeps up with a busy organization trail, or one in a distant region. A run read up to 400 files and saved its place only at the end, so a run that hit the function's 5-minute limit saved nothing, every later run started over, and the stuck runs also delayed the budget guard's runs. A run now reads for at most 40 seconds, fetches up to 8 files at a time, and saves what it read; a backlog drains over later runs and shows as `ai.trail.backlog` in the heartbeat.
+
+### Changed
+- Releases follow a numbering rule from this one on: a patch release only fixes bugs or docs, and anything more (a template revision, a parameter or config schema change, a new feature, a change to what the guard covers) is a minor release. See [what a version number tells you](docs/upgrade.md#what-a-version-number-tells-you).
+- The AI guard no longer reads the management account's own trail files. The guard can't cut that account off (AWS doesn't apply SCPs to it), and its files can be most of a trail: 90% in one organization. AI calls made in the management account are no longer estimated or capped.
+
+### Security-relevant
+None.
+
 ## [v0.2.28] - 2026-12-03
 
 ### Upgrade

@@ -30,6 +30,15 @@ Read the release's entry in [CHANGELOG.md](../CHANGELOG.md), and the entry of ev
 
 Skipping releases is fine: apply the Upgrade steps of every skipped release in order, then the target's.
 
+### What a version number tells you
+
+Releases are numbered `v0.MINOR.PATCH` (from v0.3.0):
+
+- **A patch release** (`v0.3.1` after `v0.3.0`) fixes bugs or docs only. The template revision and the config schema are the same, and what the guard covers doesn't change. Upgrading is a package update.
+- **A minor release** (`v0.4.0` after `v0.3.x`) does anything more: a new template revision, a stack parameter added, renamed, or removed, a config schema change, a new feature, or a change to what the guard watches or how it acts. Read its Upgrade steps before upgrading.
+
+Releases v0.2.1 to v0.2.28 bumped only the patch number for every kind of change, so for those, the CHANGELOG is the only guide.
+
 ## 3. Verify and stage the release
 
 Download `template.yaml` and the function package from the release, and check them as in [verifying a release](verify.md). Upload the package to your bucket under a new key, for example `guard/v0.2.0/guard.zip`, so the previous one stays for a rollback.

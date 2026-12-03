@@ -2,7 +2,10 @@ package activity_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -225,5 +228,142 @@ func TestBacklogListingIsBounded(t *testing.T) {
 	w.read(true)
 	if w.bucket.Listed > activity.MaxFilesPerTick+50 {
 		t.Fatalf("listed %d keys for a run that reads %d", w.bucket.Listed, activity.MaxFilesPerTick)
+	}
+}
+
+// countingBucket tracks the most Gets in flight at once, and the keys read.
+type countingBucket struct {
+	*activitytest.Bucket
+	mu             sync.Mutex
+	inFlight, most int
+	keys           []string
+}
+
+func (b *countingBucket) Get(ctx context.Context, key string) ([]byte, error) {
+	b.mu.Lock()
+	b.inFlight++
+	b.most = max(b.most, b.inFlight)
+	b.keys = append(b.keys, key)
+	b.mu.Unlock()
+	time.Sleep(time.Millisecond)
+	defer func() { b.mu.Lock(); b.inFlight--; b.mu.Unlock() }()
+	return b.Bucket.Get(ctx, key)
+}
+
+// A run stops taking files at its time budget and saves what it read; later
+// runs continue with no file read twice or skipped (bound-trail-reading D1).
+// The fake clock moves a second each time the reader looks at it.
+func TestReadStopsAtTimeBudget(t *testing.T) {
+	w := newReaderWorld(t)
+	w.put("111122223333", w.now.Add(-3*time.Hour), 100)
+	var tick time.Duration
+	clock := func() time.Time { tick += time.Second; return w.now.Add(tick) }
+	total, runs := 0, 0
+	for total < 100 && runs < 10 {
+		w.r = &activity.Reader{Bucket: w.bucket, Store: w.store, Base: base, Clock: clock}
+		per, _ := w.read(true)
+		n := per["111122223333"]
+		if n == 0 || n >= 40 {
+			t.Fatalf("run %d read %d files; want 1 to 39 within the 40-second budget", runs, n)
+		}
+		if left := 100 - total - n; left > 0 && w.r.Backlog() != left {
+			t.Errorf("run %d: backlog %d, want %d", runs, w.r.Backlog(), left)
+		}
+		total += n
+		runs++
+		w.now = w.now.Add(time.Minute)
+	}
+	if total != 100 || w.bucket.Gets != 100 {
+		t.Fatalf("read %d records with %d gets over %d runs; want 100 each", total, w.bucket.Gets, runs)
+	}
+	if w.r.Backlog() != 0 {
+		t.Errorf("backlog after the last run: %d", w.r.Backlog())
+	}
+}
+
+// Fetches run up to ReadParallel at a time and give the same records as one
+// at a time (bound-trail-reading D2).
+func TestReadInParallel(t *testing.T) {
+	w := newReaderWorld(t)
+	for _, a := range []string{"111122223333", "444455556666", "555566667777"} {
+		w.put(a, w.now.Add(-time.Hour), 30)
+	}
+	cb := &countingBucket{Bucket: w.bucket}
+	w.r = &activity.Reader{Bucket: cb, Store: w.store, Base: base}
+	per, _ := w.read(true)
+	if per["111122223333"] != 30 || per["444455556666"] != 30 || per["555566667777"] != 30 {
+		t.Fatalf("records %v", per)
+	}
+	if cb.most < 2 || cb.most > activity.ReadParallel {
+		t.Fatalf("at most %d gets in flight, want 2 to %d", cb.most, activity.ReadParallel)
+	}
+	w.now = w.now.Add(time.Minute)
+	if per, _ := w.read(true); len(per) != 0 {
+		t.Fatalf("read again: %v", per)
+	}
+}
+
+// The management account's files are never fetched, and a prefix of it saved
+// before it was skipped is dropped (bound-trail-reading D3).
+func TestReadSkipsManagementAccount(t *testing.T) {
+	const mgmt = "999988887777"
+	w := newReaderWorld(t)
+	w.put(mgmt, w.now.Add(-time.Hour), 5)
+	w.put("111122223333", w.now.Add(-time.Hour), 3)
+	w.read(true) // an older guard read both
+	w.put(mgmt, w.now.Add(-10*time.Minute), 5)
+	w.put("111122223333", w.now.Add(-10*time.Minute), 2)
+	w.now = w.now.Add(time.Minute)
+	cb := &countingBucket{Bucket: w.bucket}
+	w.r = &activity.Reader{Bucket: cb, Store: w.store, Base: base, Skip: mgmt}
+	per, _ := w.read(true)
+	if per[mgmt] != 0 || per["111122223333"] == 0 {
+		t.Fatalf("records %v", per)
+	}
+	for _, k := range cb.keys {
+		if strings.Contains(k, "/"+mgmt+"/") {
+			t.Fatalf("fetched %s", k)
+		}
+	}
+	w.now = w.now.Add(11 * time.Minute) // a rediscovery
+	w.put(mgmt, w.now.Add(-time.Minute), 1)
+	if per, _ := w.read(true); per[mgmt] != 0 {
+		t.Fatalf("records after rediscovery %v", per)
+	}
+}
+
+// flakyBucket fails the first Get of one key.
+type flakyBucket struct {
+	*activitytest.Bucket
+	key    string
+	failed bool
+}
+
+func (b *flakyBucket) Get(ctx context.Context, key string) ([]byte, error) {
+	if key == b.key && !b.failed {
+		b.failed = true
+		return nil, errors.New("SlowDown: reduce your request rate")
+	}
+	return b.Bucket.Get(ctx, key)
+}
+
+// A file whose fetch fails isn't counted, and the next run reads it once
+// (bound-trail-reading D2).
+func TestReadRetriesAFailedFetch(t *testing.T) {
+	w := newReaderWorld(t)
+	w.put("111122223333", w.now.Add(-30*time.Minute), 5)
+	keys := w.bucket.Keys()
+	fb := &flakyBucket{Bucket: w.bucket, key: keys[2]}
+	w.r = &activity.Reader{Bucket: fb, Store: w.store, Base: base}
+	recs, err := w.r.ReadNew(context.Background(), w.now)
+	if err == nil || len(recs) != 4 {
+		t.Fatalf("first run: %d records, err %v", len(recs), err)
+	}
+	if err := w.r.Commit(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	w.now = w.now.Add(time.Minute)
+	if per, _ := w.read(true); per["111122223333"] != 1 {
+		t.Fatalf("second run: %v", per)
 	}
 }

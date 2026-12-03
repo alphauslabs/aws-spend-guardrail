@@ -326,3 +326,15 @@ func BedrockCall(account, region, model, caller string, t time.Time, in, out int
 		"additionalEventData": add,
 	}
 }
+
+// Keys lists the bucket's keys, sorted.
+func (b *Bucket) Keys() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]string, 0, len(b.Bodies))
+	for k := range b.Bodies {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}

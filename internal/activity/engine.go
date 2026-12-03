@@ -479,6 +479,9 @@ func (e *Engine) summaries(ctx context.Context, run PackRun, now time.Time) erro
 type stallState struct {
 	LastFile time.Time `json:"last_file"`
 	Stalled  bool      `json:"stalled"`
+	// Backlog is how many listed files the last run left unread at a limit
+	// (bound-trail-reading D4).
+	Backlog int `json:"backlog,omitempty"`
 }
 
 func (e *Engine) trackStall(ctx context.Context, now time.Time, readErr error) {
@@ -489,6 +492,7 @@ func (e *Engine) trackStall(ctx context.Context, now time.Time, readErr error) {
 	if t := e.Reader.LastFile(); !t.IsZero() && t.After(st.LastFile) {
 		st.LastFile = t
 	}
+	st.Backlog = e.Reader.Backlog()
 	switch {
 	case st.Stalled && now.Sub(st.LastFile) < StallAfter && readErr == nil:
 		st.Stalled = false

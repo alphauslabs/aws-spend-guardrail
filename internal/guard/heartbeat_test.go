@@ -328,3 +328,34 @@ func TestSecondDailyRunWritesItsOwnHeartbeat(t *testing.T) {
 		t.Error("the same detail must give the same id")
 	}
 }
+
+// A trail backlog shows in the heartbeat, outside the change digest
+// (bound-trail-reading D4).
+func TestHeartbeatTrailBacklog(t *testing.T) {
+	h, _ := blockedHarness(t)
+	h.publish(blockedConfig + `{"ou_id":"ou-ab12-cd34ef56"}]}}`)
+	h.pull()
+	st, err := h.g.State.Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := h.g.snapshot(context.Background(), st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := digest(snap)
+	if err := h.g.Fast.Engine.Store.PutMeta(context.Background(), "stall", map[string]any{"last_file": h.now, "stalled": false, "backlog": 1200}); err != nil {
+		t.Fatal(err)
+	}
+	snap, err = h.g.snapshot(context.Background(), st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	trail := snap["ai"].(map[string]any)["trail"].(map[string]any)
+	if trail["backlog"] != 1200 {
+		t.Fatalf("trail %v", trail)
+	}
+	if digest(snap) != before {
+		t.Error("a backlog alone must not change the digest")
+	}
+}

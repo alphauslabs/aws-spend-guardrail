@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -44,10 +45,37 @@ type Reader struct {
 	Store  Store
 	// Base is the trail's key prefix down to the organization:
 	// "[TrailPrefix/]AWSLogs/<org id>/".
-	Base     string
+	Base string
+	// Skip is the organization's management account, whose files aren't
+	// read: the guard can't cut it off (bound-trail-reading D3).
+	Skip string
+	// Clock is the wall clock for the run's time budget; nil is time.Now.
+	Clock    func() time.Time
 	lastFile time.Time
 	bad      []string
+	backlog  int
 	pending  *readerState
+}
+
+// Bounds of one run's reading (bound-trail-reading D1, D2).
+const (
+	// ReadBudget is how long a run takes new files for. A run stops taking
+	// files after it, or after MaxFilesPerTick, and later runs continue.
+	ReadBudget = 40 * time.Second
+	// ReadParallel is how many list or fetch requests a run has in flight.
+	ReadParallel = 8
+)
+
+// Backlog is how many listed files the last ReadNew left unread because it
+// reached a limit; 0 when it read every file it found (bound-trail-reading
+// D4). Listing is capped per prefix, so it is a lower bound.
+func (r *Reader) Backlog() int { return r.backlog }
+
+func (r *Reader) clock() time.Time {
+	if r.Clock != nil {
+		return r.Clock()
+	}
+	return time.Now()
 }
 
 // Bad lists the files the last ReadNew skipped because they couldn't be
@@ -75,12 +103,18 @@ func (r *Reader) LastFile() time.Time { return r.lastFile }
 // ReadNew returns the records in trail files that landed since the last
 // committed position (see Commit).
 func (r *Reader) ReadNew(ctx context.Context, now time.Time) ([]Record, error) {
+	start := r.clock()
 	var st readerState
 	if _, err := r.Store.GetMeta(ctx, "reader", &st); err != nil {
 		return nil, err
 	}
 	if st.Prefixes == nil {
 		st.Prefixes = map[string]*prefixState{}
+	}
+	for p := range st.Prefixes {
+		if r.skipped(p) {
+			delete(st.Prefixes, p) // saved before the account was skipped
+		}
 	}
 	var errs []error
 	discover := now.Sub(st.Discovered) >= Rediscover
@@ -91,48 +125,60 @@ func (r *Reader) ReadNew(ctx context.Context, now time.Time) ([]Record, error) {
 			st.Discovered = now
 		}
 	}
-	r.lastFile, r.bad = time.Time{}, nil
+	r.lastFile, r.bad, r.backlog = time.Time{}, nil, 0
 	names := make([]string, 0, len(st.Prefixes))
 	for p := range st.Prefixes {
 		names = append(names, p)
 	}
 	sort.Strings(names)
 
-	// List every prefix due this run, then share the run's files among the
+	// List every prefix due this run, up to ReadParallel at a time
+	// (bound-trail-reading D2), then share the run's files among the
 	// prefixes that have new ones (fair-trail-reading D1).
-	queues := map[string][]Object{}
 	var due []string
 	for _, p := range names {
-		ps := st.Prefixes[p]
-		if !discover && now.Sub(ps.LastHit) > ActiveFor {
+		if !discover && now.Sub(st.Prefixes[p].LastHit) > ActiveFor {
 			continue // idle; polled again at the next rediscovery
 		}
 		due = append(due, p)
-		objs, err := r.unread(ctx, p, ps)
+	}
+	queues := map[string][]Object{}
+	var mu sync.Mutex
+	parallel(len(due), nil, func(i int) {
+		p := due[i]
+		objs, err := r.unread(ctx, p, st.Prefixes[p])
+		mu.Lock()
+		defer mu.Unlock()
 		if err != nil {
 			errs = append(errs, err)
 		}
 		if len(objs) > 0 {
 			queues[p] = objs
 		}
+	})
+	queued := 0
+	for _, q := range queues {
+		queued += len(q)
 	}
+
+	// Choose the run's files in the fair order, then fetch them in that
+	// order, up to ReadParallel at a time, starting no fetch once the time
+	// budget has passed. The files fetched are always the first ones
+	// chosen, so a prefix's files are read oldest first and none is skipped
+	// (bound-trail-reading D1, D2).
+	type pick struct {
+		p string
+		o Object
+	}
+	var plan []pick
 	order := rotate(names, st.Cursor, queues)
-	var out []Record
-	budget := MaxFilesPerTick
-	take := func(p string) {
-		o := queues[p][0]
-		queues[p] = queues[p][1:]
-		recs, read, err := r.readFile(ctx, st.Prefixes[p], o, now)
-		if err != nil {
-			errs = append(errs, err)
-		}
-		if read {
-			budget--
-			st.Cursor = p
-		}
-		out = append(out, recs...)
-	}
 	if len(order) > 0 {
+		budget := MaxFilesPerTick
+		take := func(p string) {
+			plan = append(plan, pick{p, queues[p][0]})
+			queues[p] = queues[p][1:]
+			budget--
+		}
 		share := max(1, budget/len(order))
 		for _, p := range order {
 			for n := 0; n < share && budget > 0 && len(queues[p]) > 0; n++ {
@@ -151,11 +197,77 @@ func (r *Reader) ReadNew(ctx context.Context, now time.Time) ([]Record, error) {
 			}
 		}
 	}
+	type fetched struct {
+		started bool
+		recs    []Record
+		parseOK bool
+		err     error
+	}
+	results := make([]fetched, len(plan))
+	overBudget := func() bool { return r.clock().Sub(start) >= ReadBudget }
+	parallel(len(plan), overBudget, func(i int) {
+		f := &results[i]
+		f.started = true
+		body, err := r.Bucket.Get(ctx, plan[i].o.Key)
+		if err != nil {
+			f.err = fmt.Errorf("read %s: %w", plan[i].o.Key, err)
+			return
+		}
+		f.recs, err = ParseFile(body)
+		f.parseOK = err == nil
+	})
+	var out []Record
+	read := 0
+	for i, pk := range plan {
+		f := results[i]
+		if !f.started {
+			break // the budget ran out here; the rest wait for later runs
+		}
+		if f.err != nil {
+			errs = append(errs, f.err)
+			continue // not read: retried on a later run
+		}
+		read++
+		st.Cursor = pk.p
+		r.noteRead(st.Prefixes[pk.p], pk.o, f.parseOK, now)
+		out = append(out, f.recs...)
+	}
+	if read < queued {
+		r.backlog = queued - read
+	}
 	for _, p := range due {
 		forget(st.Prefixes[p])
 	}
 	r.pending = &st
 	return out, errors.Join(errs...)
+}
+
+// parallel runs fn for 0..n-1 with up to ReadParallel at a time, starting
+// them in order, and returns when all started have returned. Once stop (if
+// set) reports true before a start, no later index starts, so the indexes
+// run are always 0..k.
+func parallel(n int, stop func() bool, fn func(i int)) {
+	sem := make(chan struct{}, ReadParallel)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		sem <- struct{}{}
+		if stop != nil && stop() {
+			<-sem
+			break
+		}
+		wg.Add(1)
+		go func(i int) {
+			defer func() { <-sem; wg.Done() }()
+			fn(i)
+		}(i)
+	}
+	wg.Wait()
+}
+
+// skipped reports whether a prefix ("<account>/CloudTrail/<region>/") is
+// the skipped management account's.
+func (r *Reader) skipped(p string) bool {
+	return r.Skip != "" && strings.HasPrefix(p, r.Skip+"/")
 }
 
 // Commit saves the position reached by the last ReadNew. The engine calls it
@@ -178,6 +290,9 @@ func (r *Reader) discover(ctx context.Context, st *readerState, now time.Time) e
 		return fmt.Errorf("list trail accounts: %w", err)
 	}
 	for _, a := range accts {
+		if r.skipped(strings.TrimPrefix(a, r.Base)) {
+			continue // the management account (bound-trail-reading D3)
+		}
 		regions, err := r.Bucket.Dirs(ctx, a+"CloudTrail/")
 		if err != nil {
 			return fmt.Errorf("list trail regions of %s: %w", a, err)
@@ -246,19 +361,13 @@ func (r *Reader) unread(ctx context.Context, p string, ps *prefixState) ([]Objec
 	return out, nil
 }
 
-// readFile reads one file of a prefix. read is false when the file couldn't
-// be fetched, so it's retried on a later run and doesn't count against the
-// run's files.
-func (r *Reader) readFile(ctx context.Context, ps *prefixState, o Object, now time.Time) ([]Record, bool, error) {
-	body, err := r.Bucket.Get(ctx, o.Key)
-	if err != nil {
-		return nil, false, fmt.Errorf("read %s: %w", o.Key, err)
-	}
+// noteRead records a fetched file of a prefix as read. A file that
+// couldn't be parsed is skipped and alerted, not retried forever.
+func (r *Reader) noteRead(ps *prefixState, o Object, parsed bool, now time.Time) {
 	ps.Seen[o.Key] = true
-	recs, err := ParseFile(body)
-	if err != nil {
+	if !parsed {
 		r.bad = append(r.bad, o.Key)
-		return nil, true, nil // a bad file is skipped and alerted, not retried forever
+		return
 	}
 	if ft, _ := fileTime(o.Key); ft.After(ps.Newest) {
 		ps.Newest = ft
@@ -267,7 +376,6 @@ func (r *Reader) readFile(ctx context.Context, ps *prefixState, o Object, now ti
 	if o.LastModified.After(r.lastFile) {
 		r.lastFile = o.LastModified
 	}
-	return recs, true, nil
 }
 
 // rotate orders the prefixes with unread files starting after cursor,

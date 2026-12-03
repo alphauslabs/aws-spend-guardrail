@@ -380,7 +380,10 @@ func fastPath(ctx context.Context, cfg aws.Config, orgs *organizations.Client, p
 	}
 	return &guard.FastPath{
 		Engine: &activity.Engine{
-			Reader:   &activity.Reader{Bucket: &awsx.TrailBucket{API: s3c, Name: bucket}, Store: store, Base: base},
+			// The management account's files are skipped: the guard can't
+			// cut it off (bound-trail-reading D3).
+			Reader: &activity.Reader{Bucket: &awsx.TrailBucket{API: s3c, Name: bucket}, Store: store, Base: base,
+				Skip: aws.ToString(org.Organization.MasterAccountId)},
 			Metrics:  metrics,
 			Store:    store,
 			Policies: &awsx.PackPolicies{API: orgs},
