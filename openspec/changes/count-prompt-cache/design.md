@@ -46,7 +46,7 @@ Alternative: read the extract's `account_daily_costs`. That ties the AI cap to a
 
 ### D5. Reporting unlinked accounts
 
-The heartbeat's AI section gains, per account with AI spend this month, `cache_metrics_usd` and `corrected_usd`. When a correction raises an account's month total by more than 25% and no cache-metric point for the account was seen this month in any `MetricRegions` region, the guard alerts once (kind `cache_unmeasured`, keyed by account), naming the account and the regions its Bedrock bill names (one more Cost Explorer request, only when alerting: the trail's usage counters keep no region). The key is cleared when cache metrics for the account appear.
+The heartbeat's AI section gains, per account with AI spend this month, `cache_metrics_usd` and `corrected_usd`. When a correction raises an account's month total by more than 25% and by at least 5 USD (the live check alerted on an account raised from 0.03 to 0.09 USD), and no cache-metric point for the account was seen this month in any `MetricRegions` region, the guard alerts once (kind `cache_unmeasured`, keyed by account), naming the account and the regions its Bedrock bill names (one more Cost Explorer request, only when alerting: the trail's usage counters keep no region). The key is cleared when cache metrics for the account appear.
 
 ## Risks / Trade-offs
 

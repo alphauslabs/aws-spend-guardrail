@@ -30,10 +30,14 @@ type correctionState struct {
 	Billed map[string]float64 `json:"billed"`
 }
 
-// unmeasuredShare is how much of an account's month total a correction must
-// add, as a share of the total before it, for the guard to report that the
-// account's cache use is counted only from the bill (count-prompt-cache D5).
-const unmeasuredShare = 0.25
+// unmeasuredShare and unmeasuredMinUSD are how much a correction must add to
+// an account's month total, as a share of the total before it and in USD, for
+// the guard to report that the account's cache use is counted only from the
+// bill (count-prompt-cache D5). The minimum keeps cents from alerting.
+const (
+	unmeasuredShare  = 0.25
+	unmeasuredMinUSD = 5.0
+)
 
 // correctAIMonth raises each account's AI month total to its Bedrock bill for
 // the month so far, where the bill is higher (count-prompt-cache D4). It never
@@ -94,7 +98,7 @@ func (g *Guard) correctAIMonth(ctx context.Context, eff *config.Resolved, versio
 		g.emit(ctx, schema.KindCostCorrected, fmt.Sprintf("%s:%s:%s", schema.KindCostCorrected, a, now.Format("20060102T1504")), "account:"+a, version, map[string]any{
 			"account": a, "month": st.Month, "total_before_usd": round2(before), "billed_usd": round2(bill.USD), "added_usd": round2(diff),
 		})
-		if vals["cache_usd"] > 0 || diff <= unmeasuredShare*before {
+		if vals["cache_usd"] > 0 || diff <= unmeasuredShare*before || diff < unmeasuredMinUSD {
 			continue
 		}
 		if _, done := unmeasured[a]; done {

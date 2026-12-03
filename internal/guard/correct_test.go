@@ -114,9 +114,11 @@ func TestCacheMetricsClearTheUnmeasuredReport(t *testing.T) {
 	h.pull()
 	ctx := context.Background()
 	h.g.Fast.BedrockCost = func(context.Context, time.Time, time.Time) (map[string]BedrockBill, error) {
-		return map[string]BedrockBill{"111122223333": {USD: 500}}, nil
+		return map[string]BedrockBill{"111122223333": {USD: 500}, "444455556666": {USD: 0.09}}, nil
 	}
 	daily(h) // a total of 0 raised to 500: reported
+	// 444455556666 went from 0 to 0.09 USD: more than a quarter, but under
+	// the 5 USD minimum, so not reported.
 	if r, _ := h.g.State.Reported(ctx, schema.KindCacheUnmeasured); len(r) != 1 {
 		t.Fatalf("reported %v", r)
 	}

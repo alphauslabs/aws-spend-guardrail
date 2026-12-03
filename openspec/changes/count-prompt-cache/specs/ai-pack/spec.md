@@ -57,7 +57,11 @@ Once a day, the AI pack SHALL read each account's Bedrock cost for the month so 
 - **THEN** the month total stays at 900 USD
 
 ### Requirement: Accounts without cache metrics are reported once
-When an account's correction raises its month total by more than a quarter, and the guard has no cache metrics for it in any region it calls, the guard SHALL alert once that the account's cache use is counted only from the bill, about a day late, and how to link it. It SHALL alert again only after the account has had cache metrics and lost them.
+When an account's correction raises its month total by more than a quarter and by at least 5 USD, and the guard has no cache metrics for it in any region it calls, the guard SHALL alert once that the account's cache use is counted only from the bill, about a day late, and how to link it. It SHALL alert again only after the account has had cache metrics and lost them.
+
+#### Scenario: A small correction
+- **WHEN** an account's correction raises its month total from 0.03 to 0.09 USD, and no cache metrics arrive for it
+- **THEN** the guard doesn't alert
 
 #### Scenario: A cache-heavy account not linked
 - **WHEN** a production account's correction raises its month total from 450 to 1,766 USD, and no cache metrics for it arrive in ap-northeast-1

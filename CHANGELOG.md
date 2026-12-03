@@ -4,6 +4,15 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 11).
+
+### Fixed
+- The `cache_unmeasured` alert ("AI spend of ... counted mostly from the bill") needs the correction to add at least $5, as well as more than a quarter of the month total. Before, an account raised from $0.03 to $0.09 alerted. See [prompt caching](docs/ai-guard.md#prompt-caching).
+
+### Security-relevant
+None.
+
 ## [v0.2.26] - 2026-12-02
 
 ### Upgrade
