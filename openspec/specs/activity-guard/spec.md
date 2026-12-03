@@ -140,3 +140,54 @@ When the guard has more new trail files than it reads in one run, it SHALL share
 #### Scenario: More prefixes than the run reads
 - **WHEN** more prefixes have new files than the run's file limit
 - **THEN** each run reads one file from as many as the limit allows, starting after the last prefix the previous run read, so every prefix is reached within a few runs
+
+### Requirement: The trail bucket's region is found from any account and region
+The guard and `guardrail preflight --ai` SHALL find the trail bucket's region without needing permission to read it, so a bucket in another account and another region works once its policy grants listing and reading the trail's files. A bucket that doesn't exist SHALL be reported as such.
+
+#### Scenario: A log archive bucket in another region
+- **WHEN** the trail writes to a bucket in a member account in ap-northeast-1, whose policy grants the guard's role `s3:ListBucket` and `s3:GetObject`, and the guard runs in us-east-1
+- **THEN** the guard reads the trail from ap-northeast-1
+
+#### Scenario: A bucket that doesn't exist
+- **WHEN** the stack's `TrailBucket` names a bucket that doesn't exist
+- **THEN** the AI guard doesn't start, and its alert says the bucket doesn't exist
+
+### Requirement: A failed start of the AI guard is retried
+When the AI guard can't start, the guard SHALL try again on every scheduled trail run until it starts, without waiting for a new instance of its function. It SHALL alert once when the AI guard first fails to start, and not again while it keeps failing, across instances and retries. When it starts after a failure, it SHALL alert once that it started.
+
+#### Scenario: A brief failure at start
+- **WHEN** the AI guard fails to start because a permission is still propagating, and the next trail run a minute later succeeds
+- **THEN** the AI guard watches spend from that run, and the guard has sent one "not started" alert and one "started" alert
+
+#### Scenario: A lasting failure
+- **WHEN** the AI guard fails to start on every run for a day, across several new instances
+- **THEN** the guard has sent one "not started" alert
+
+#### Scenario: A start that never failed
+- **WHEN** the AI guard starts on the first try
+- **THEN** no start alert is sent
+
+### Requirement: A trail run reads for a bounded time
+A trail run SHALL stop taking new files once it has read for 40 seconds or read 400 files, whichever comes first, and SHALL store the usage and save the reading position of the files it read, so the next run continues after them. A backlog of any size SHALL drain over successive runs, and no run SHALL hold the function past a minute because of reading.
+
+#### Scenario: A large first backlog
+- **WHEN** the trail holds 4,000 unread files totalling 690 MB in a bucket in another region
+- **THEN** each run reads files for at most about 40 seconds and saves its position, and later runs continue where it stopped until the backlog is read
+
+#### Scenario: A run cut short
+- **WHEN** a run stops reading at its time limit
+- **THEN** the files it read are counted once, and the rest are read by later runs
+
+### Requirement: The management account's trail files are skipped
+The guard SHALL NOT read the trail files of the organization's management account, since AWS doesn't apply SCPs to it and the guard can't cut it off.
+
+#### Scenario: A busy management account
+- **WHEN** the management account writes 150 MB of trail files an hour and a member account writes a file
+- **THEN** the guard reads the member account's file and none of the management account's
+
+### Requirement: A trail backlog is visible
+When a run stops reading before it reads every new file, the heartbeat's trail section SHALL show how many files were waiting.
+
+#### Scenario: A guard behind on the trail
+- **WHEN** a run stops at its time limit with 1,200 files still unread
+- **THEN** the next heartbeat shows a backlog of about 1,200 files
