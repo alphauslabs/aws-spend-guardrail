@@ -4,6 +4,17 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+## [v0.3.1] - 2026-12-04
+
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 11).
+
+### Fixed
+- Price alerts and `guardrail prices publish` write a prompt-cache rate the Price List doesn't give as "not listed" instead of 0. A 0 read as a free rate, while guards charge such cache reads at the input rate and cache writes at 1.25 times it.
+
+### Security-relevant
+None.
+
 ## [v0.3.0] - 2026-12-03
 
 ### Upgrade
