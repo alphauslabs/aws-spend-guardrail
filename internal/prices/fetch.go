@@ -354,9 +354,19 @@ type PriceOf struct{ In, Out, CacheRead, CacheWrite float64 }
 func (p PriceOf) String() string {
 	s := fmt.Sprintf("in %s / out %s", config.Decimal(p.In), config.Decimal(p.Out))
 	if p.CacheRead > 0 || p.CacheWrite > 0 {
-		s += fmt.Sprintf(" / cache read %s / cache write %s", config.Decimal(p.CacheRead), config.Decimal(p.CacheWrite))
+		s += " / cache read " + listed(p.CacheRead) + " / cache write " + listed(p.CacheWrite)
 	}
 	return s + " per 1k"
+}
+
+// listed writes a cache rate, or "not listed" for one the Price List doesn't
+// give: guards then charge reads at the input rate and writes at 1.25 times
+// it, so 0 would misstate what they charge.
+func listed(v float64) string {
+	if v > 0 {
+		return config.Decimal(v)
+	}
+	return "not listed"
 }
 
 // above reports whether any of p's prices is above o's.
