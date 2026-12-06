@@ -21,6 +21,10 @@ const (
 	SpendWatchFor = 48 * time.Hour
 	// SpendCheckEvery spaces Cost Explorer reads for one watched budget.
 	SpendCheckEvery = time.Hour
+	// NoSpendUnderUSD is the Cost Explorer spend below which a scope counts
+	// as not spending past SpendWatchFor: Budgets doesn't show fractions of
+	// a cent, so it has nothing to catch up on.
+	NoSpendUnderUSD = 0.01
 
 	// Watches are kept as reported records keyed by budget name: when the
 	// watch started, and when Cost Explorer was last read for it.
@@ -122,8 +126,8 @@ func (g *Guard) watchSpend(ctx context.Context, eff *config.Resolved, want []Bud
 			continue // a failed read never ends the watch
 		}
 		if now.Sub(since) >= SpendWatchFor {
-			if actual <= 0 {
-				g.endSpendWatch(ctx, name) // no spend: Budgets has nothing to catch up on
+			if actual < NoSpendUnderUSD {
+				g.endSpendWatch(ctx, name) // under a cent: Budgets has nothing to catch up on
 				continue
 			}
 			if _, lag := lagging[name]; !lag {

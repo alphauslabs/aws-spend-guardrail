@@ -36,7 +36,7 @@ When the guard decides whether a raised ceiling lifts a frozen scope, it SHALL c
 - **THEN** the freeze stays attached and an alert says the lift is waiting on Cost Explorer
 
 ### Requirement: A changed budget is watched until AWS Budgets reports spend again
-After the guard creates or updates a budget, it SHALL read the scope's cost from Cost Explorer at least once an hour, starting on the same run, until the budget reports nonzero spend, the budget is gone, or a new budget period starts. Past 48 hours it SHALL stop only when Cost Explorer shows no spend for the scope this period. The AWS Budgets action SHALL stay in place and keep freezing on its own once it has spend.
+After the guard creates or updates a budget, it SHALL read the scope's cost from Cost Explorer at least once an hour, starting on the same run, until the budget reports nonzero spend, the budget is gone, or a new budget period starts. Past 48 hours it SHALL stop only when Cost Explorer shows no spend for the scope this period, where spend under 0.01 USD counts as none, since Budgets doesn't show fractions of a cent. The AWS Budgets action SHALL stay in place and keep freezing on its own once it has spend.
 
 #### Scenario: AWS Budgets catches up
 - **WHEN** a changed budget reports nonzero spend again
@@ -49,6 +49,10 @@ After the guard creates or updates a budget, it SHALL read the scope's cost from
 #### Scenario: A scope with no spend
 - **WHEN** a budget changed 48 hours ago reports zero, and Cost Explorer also shows no spend for its scope this period
 - **THEN** the guard stops watching it
+
+#### Scenario: A scope spending fractions of a cent
+- **WHEN** a budget changed 48 hours ago reports zero, and Cost Explorer shows its scope spent 0.00006 USD this month
+- **THEN** the guard stops watching it, with no alert
 
 ### Requirement: The guard freezes a watched scope that is over its threshold
 When a watched scope's Cost Explorer cost is at or over its threshold, a scope in `enforce` SHALL be frozen by the guard attaching its freeze policy, recorded with a `freeze` event (`how` `guard_attach`, `spend_source` `cost_explorer`), and alerted like any other freeze. A scope in `dry-run` SHALL record `would_freeze` instead. A scope already frozen SHALL NOT be frozen again.

@@ -204,6 +204,19 @@ func TestWatchContinuesWhileBudgetLags(t *testing.T) {
 			t.Fatal("a failed read ended the watch")
 		}
 	})
+	t.Run("spend under a cent is no spend", func(t *testing.T) {
+		h := newHarness(t)
+		h.spend.byAccount[tX.ID] = 0.00006
+		h.publish(enforceDoc("100", "stay_frozen"))
+		h.pull()
+		for i := 0; i < 49; i++ {
+			h.now = h.now.Add(time.Hour)
+			h.pull()
+		}
+		if len(watching(h)) != 0 || alertCount(h, "caught up") != 0 {
+			t.Fatalf("watch %v, alerts %v", watching(h), h.alerts.list)
+		}
+	})
 	t.Run("a new period ends it without a caught-up alert", func(t *testing.T) {
 		h := start(t)
 		h.now = time.Date(2026, 12, 1, 0, 5, 0, 0, time.UTC)
