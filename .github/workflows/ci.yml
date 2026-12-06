@@ -26,11 +26,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
       - name: Actions are pinned to full commit hashes
         run: go run ./tools/pincheck .github/workflows/*.yml
+      - name: Scan for secrets
+        run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --verbose --config .gitleaks.toml .
       - name: Lint the CloudFormation template
         run: |
           python3 -m pip install --quiet cfn-lint==1.60.0

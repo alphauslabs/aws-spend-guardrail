@@ -1,0 +1,50 @@
+title = "aws-spend-guardrail gitleaks config"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "jennah-api-key"
+description = "Jennah API key or guided install code"
+regex = '''(jennah_sk_[A-Za-z0-9_-]{16,})'''
+secretGroup = 1
+keywords = ["jennah_sk_"]
+
+[[rules]]
+id = "ripple-msp-id"
+description = "Ripple MSP or Wave company identifier"
+regex = '''(?:^|[^A-Za-z0-9])(MSP-[A-Za-z0-9]*[0-9A-Z][A-Za-z0-9_-]*|msp-[a-z0-9]*[0-9][a-z0-9_-]{4,})\b'''
+secretGroup = 1
+keywords = ["msp-"]
+
+[[rules]]
+id = "ripple-billing-group-id"
+description = "Ripple billing group identifier"
+regex = '''\b((?:BILL|Bill|bill)-[0-9]{4,}(?:-[0-9A-Za-z]+)*)\b'''
+secretGroup = 1
+keywords = ["bill-"]
+
+[[rules]]
+id = "ripple-child-billing-group-id"
+description = "Ripple child billing group identifier"
+regex = '''\b(CBG_[A-Za-z0-9]{6,})\b'''
+secretGroup = 1
+keywords = ["cbg_"]
+
+[[rules]]
+id = "ripple-account-group-id"
+description = "Ripple account group identifier"
+regex = '''\b(acctgrp-[0-9a-fA-F-]{8,})\b'''
+secretGroup = 1
+keywords = ["acctgrp-"]
+
+[[allowlists]]
+description = "Synthetic Jennah key fixtures used in unit tests"
+condition = "AND"
+paths = [
+  '''^cmd/guardrail/main_test\.go$''',
+  '''^internal/cli/installlink_test\.go$''',
+]
+regexes = [
+  '''jennah_sk_(?:0123456789abcdef|abcdef0123456789)''',
+]

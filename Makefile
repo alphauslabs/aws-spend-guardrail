@@ -5,7 +5,7 @@ export GOTOOLCHAIN := go1.27.4
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: all build guardrail guard test fmt vet clean go-version
+.PHONY: all build guardrail guard test fmt vet clean go-version hooks secrets
 
 all: build
 
@@ -35,6 +35,17 @@ clean:
 
 go-version:
 	@go version
+
+hooks:
+	git config core.hooksPath .githooks
+	@echo "git hooks enabled (core.hooksPath=.githooks)"
+
+secrets:
+	@if command -v gitleaks >/dev/null 2>&1; then \
+		gitleaks git --redact --verbose --config .gitleaks.toml .; \
+	else \
+		go run github.com/zricethezav/gitleaks/v8@v8.30.1 git --redact --verbose --config .gitleaks.toml .; \
+	fi
 
 # ---- Releases -------------------------------------------------------------
 #
