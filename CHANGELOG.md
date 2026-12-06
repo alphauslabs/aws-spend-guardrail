@@ -4,6 +4,17 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+## [v0.4.1] - 2026-12-06
+
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 11).
+
+### Fixed
+- A stack update no longer sends a false "stack GuardVersion label is stale" alert. CloudFormation changes the function's settings a few seconds before its code, and a run that started in between saw the new label with the old code and alerted at once, asking for the label to be set back to the old version. The guard now sends this alert, and the "stack template is older than this guard needs" alert, only once the mismatch has lasted 10 minutes; while one waits, every invocation checks it again.
+
+### Security-relevant
+None.
+
 ## [v0.4.0] - 2026-12-06
 
 ### Upgrade
