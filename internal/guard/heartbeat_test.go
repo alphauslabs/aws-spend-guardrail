@@ -80,7 +80,7 @@ func TestHeartbeatNamesThePendingLooseningAndAccountsLeftOut(t *testing.T) {
 	if err := h.state.MarkReported(context.Background(), schema.KindUnprotected, "555566667777", h.now); err != nil {
 		t.Fatal(err)
 	}
-	h.publish(`{"payer_account_id":"123456789012","excluded_accounts":["999988887777"],"scopes":[{"account_id":"111122223333","ceiling_usd":60000}]}`)
+	h.publish(`{"payer_account_id":"123456789012","excluded_accounts":["999988887777"],"excluded_ous":["ou-ab12-11112222"],"scopes":[{"account_id":"111122223333","ceiling_usd":60000}]}`)
 	h.pull()
 	hb := h.lastHeartbeat()
 	p, _ := hb["pending"].(map[string]any)
@@ -90,6 +90,9 @@ func TestHeartbeatNamesThePendingLooseningAndAccountsLeftOut(t *testing.T) {
 	}
 	if ex := hb["excluded"].([]any); len(ex) != 1 || ex[0] != "999988887777" {
 		t.Fatalf("excluded: %v", hb["excluded"])
+	}
+	if ous, ok := hb["excluded_ous"].([]any); !ok || len(ous) != 1 || ous[0] != "ou-ab12-11112222" {
+		t.Fatalf("excluded_ous: %v", hb["excluded_ous"])
 	}
 	un := hb["unprotected"].([]any)
 	if len(un) != 1 || un[0].(map[string]any)["account"] != "555566667777" {

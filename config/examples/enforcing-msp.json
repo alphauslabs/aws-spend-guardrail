@@ -27,6 +27,9 @@
   "excluded_accounts": [
     "777788889999"
   ],
+  "excluded_ous": [
+    "ou-ab12-99998888"
+  ],
   "alert_emails": [
     "oncall@example.com",
     "finops-lead@example.com"

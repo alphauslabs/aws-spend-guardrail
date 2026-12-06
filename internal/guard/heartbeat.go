@@ -70,6 +70,10 @@ func (g *Guard) snapshot(ctx context.Context, st *State) (map[string]any, error)
 			scopes = append(scopes, e)
 		}
 		snap["excluded"] = nonNil(st.Effective.ExcludedAccounts)
+		// The configured OUs, not their members: membership is organization
+		// state and would change the digest whenever an account moves
+		// (add-ou-exclusion D6).
+		snap["excluded_ous"] = nonNil(st.Effective.ExcludedOUs)
 	}
 	// A freeze whose scope is no longer in the config is still a freeze in AWS.
 	var orphans []string

@@ -201,6 +201,33 @@ func TestExcludedAccounts(t *testing.T) {
 	}
 }
 
+func TestExcludedOUs(t *testing.T) {
+	ok := `{"payer_account_id":"123456789012","excluded_ous":["ou-zz99-yy88xx77","ou-ab12-11112222"],
+		"scopes":[{"ou_id":"ou-ab12-cd34ef56","ceiling_usd":1}]}`
+	r := mustParse(t, ok).Resolve()
+	if len(r.ExcludedOUs) != 2 || r.ExcludedOUs[0] != "ou-ab12-11112222" {
+		t.Fatalf("excluded OUs not resolved and sorted: %v", r.ExcludedOUs)
+	}
+
+	for _, c := range []struct{ name, doc, field, msg string }{
+		{"excluded and scoped", `{"payer_account_id":"123456789012","excluded_ous":["ou-ab12-cd34ef56"],
+			"scopes":[{"ou_id":"ou-ab12-cd34ef56","ceiling_usd":1}]}`, "excluded_ous[0]", "both protected and excluded"},
+		{"the root", `{"payer_account_id":"123456789012","excluded_ous":["r-ab12"],"scopes":[]}`, "excluded_ous[0]", "root cannot be excluded"},
+		{"listed twice", `{"payer_account_id":"123456789012","excluded_ous":["ou-ab12-cd34ef56","ou-ab12-cd34ef56"],"scopes":[]}`, "excluded_ous[1]", "listed twice"},
+		{"malformed", `{"payer_account_id":"123456789012","excluded_ous":["ou-bad"],"scopes":[]}`, "excluded_ous[0]", "OU id"},
+		{"not an array", `{"payer_account_id":"123456789012","excluded_ous":"ou-ab12-cd34ef56","scopes":[]}`, "excluded_ous", "array of OU ids"},
+	} {
+		if !hasProblem(problems(t, c.doc, Options{}), c.field, c.msg) {
+			t.Errorf("%s: want %q at %q, got %v", c.name, c.msg, c.field, problems(t, c.doc, Options{}))
+		}
+	}
+
+	// An account scope may sit in an excluded OU; validation can't see
+	// membership, and the account stays protected (add-ou-exclusion D3).
+	mustParse(t, `{"payer_account_id":"123456789012","excluded_ous":["ou-ab12-cd34ef56"],
+		"scopes":[{"account_id":"111122223333","ceiling_usd":1}]}`)
+}
+
 func TestAlertEmails(t *testing.T) {
 	d := mustParse(t, `{"payer_account_id":"123456789012","scopes":[],"alert_emails":["OnCall@Example.com","finops@example.com"]}`)
 	got := d.Resolve().AlertEmails

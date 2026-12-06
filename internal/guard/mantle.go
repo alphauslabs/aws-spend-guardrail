@@ -16,7 +16,7 @@ import (
 // observability sink there (add-mantle-usage D6). Without a sink in every
 // watched region, nothing is reported or cleared; reading that region's
 // metrics fails, which the fast path alerts once.
-func (g *Guard) mantleCoverage(ctx context.Context, eff *config.Resolved, version int64) error {
+func (g *Guard) mantleCoverage(ctx context.Context, eff *config.Resolved, ex *Exclusions, version int64) error {
 	if g.Fast == nil || len(g.Fast.MetricRegions) == 0 || g.Fast.MantleLinks == nil || eff.AI == nil {
 		return nil
 	}
@@ -39,7 +39,7 @@ func (g *Guard) mantleCoverage(ctx context.Context, eff *config.Resolved, versio
 			continue
 		}
 		for _, a := range accounts {
-			if a.State != "ACTIVE" || eff.Excluded(a.ID) || linked[a.ID] {
+			if a.State != "ACTIVE" || ex.Excluded(a.ID) || linked[a.ID] {
 				continue
 			}
 			names[a.ID] = a.Name

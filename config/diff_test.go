@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 var acct = Target{Kind: "account", ID: "111122223333"}
 
@@ -154,6 +157,29 @@ func TestExclusionChangesAreNotices(t *testing.T) {
 	}
 	if Equal(a, d) {
 		t.Fatal("configs differing only in exclusions are not equal")
+	}
+}
+
+func TestOUExclusionChangesAreNotices(t *testing.T) {
+	a := cfg(base())
+	d := cfg(base())
+	d.ExcludedOUs = []string{"ou-ab12-11112222"}
+	ch := Diff(a, d)
+	if len(ch) != 1 || ch[0].Direction != Notice || ch[0].Field != "excluded" || ch[0].Target.String() != "ou:ou-ab12-11112222" || HasLoosening(ch) {
+		t.Fatalf("adding an excluded OU: %v", ch)
+	}
+	if s := ch[0].Sentence(); !strings.Contains(s, "every account in") {
+		t.Fatalf("sentence %q", s)
+	}
+	back := Diff(d, a)
+	if len(back) != 1 || back[0].Direction != Notice || back[0].From != "yes" || HasLoosening(back) {
+		t.Fatalf("removing an excluded OU: %v", back)
+	}
+	if got := Stricter(a, d); len(got.ExcludedOUs) != 1 {
+		t.Fatal("excluded OUs apply at once")
+	}
+	if Equal(a, d) {
+		t.Fatal("configs differing only in excluded OUs are not equal")
 	}
 }
 

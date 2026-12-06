@@ -502,13 +502,37 @@ func preflightMetrics(ctx context.Context, raw []byte, regions string, stdout io
 	if err != nil {
 		return err
 	}
-	accounts, err := (&awsx.Org{API: organizations.NewFromConfig(cfg)}).ListAccounts(ctx)
+	org := &awsx.Org{API: organizations.NewFromConfig(cfg)}
+	links := func(ctx context.Context, region string) (string, map[string]bool, error) {
+		return awsx.MantleLinks(ctx, oam.NewFromConfig(cfg, func(o *oam.Options) { o.Region = region }))
+	}
+	return checkMetricLinks(ctx, eff, org, links, list, stdout)
+}
+
+// metricsOrg is what the metrics-link check reads from Organizations.
+type metricsOrg interface {
+	ListAccounts(context.Context) ([]guard.Account, error)
+	guard.OUMembers
+}
+
+// checkMetricLinks reports, per region, the active accounts not linked to
+// the sink, leaving out the accounts the guard leaves out, excluded OUs'
+// members included (add-ou-exclusion D7).
+func checkMetricLinks(ctx context.Context, eff *config.Resolved, org metricsOrg, links func(context.Context, string) (string, map[string]bool, error), list []string, stdout io.Writer) error {
+	accounts, err := org.ListAccounts(ctx)
 	if err != nil {
 		return err
 	}
+	ex, err := guard.ReadExclusions(ctx, org, eff)
+	if err != nil {
+		return err
+	}
+	for _, ou := range ex.Stale {
+		fmt.Fprintf(stdout, "warning: excluded OU %s is not in the organization, so it excludes nothing\n", ou)
+	}
 	var problems []string
 	for _, region := range list {
-		sink, linked, err := awsx.MantleLinks(ctx, oam.NewFromConfig(cfg, func(o *oam.Options) { o.Region = region }))
+		sink, linked, err := links(ctx, region)
 		if err != nil {
 			return fmt.Errorf("metrics in %s: %w", region, err)
 		}
@@ -519,7 +543,7 @@ func preflightMetrics(ctx context.Context, raw []byte, regions string, stdout io
 		var missing []string
 		active := 0
 		for _, a := range accounts {
-			if a.State != "ACTIVE" || eff.Excluded(a.ID) {
+			if a.State != "ACTIVE" || ex.Excluded(a.ID) {
 				continue
 			}
 			active++

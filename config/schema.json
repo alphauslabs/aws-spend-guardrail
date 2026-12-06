@@ -26,6 +26,12 @@
       "uniqueItems": true,
       "items": { "$ref": "#/$defs/account_id" }
     },
+    "excluded_ous": {
+      "description": "OUs left out of protection on purpose. Every active account in them, at any depth, is excluded as if listed in excluded_accounts, unless it is named as an account scope. Membership is read from the organization at each check.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "$ref": "#/$defs/ou_id" }
+    },
     "alert_emails": {
       "description": "Email addresses that receive the guard's local alerts, besides the stack's AlertEmail. Adding or removing one needs the same approval as loosening protection. Each address confirms its subscription once.",
       "type": "array",

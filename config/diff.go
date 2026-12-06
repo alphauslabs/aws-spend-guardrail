@@ -94,6 +94,7 @@ func Diff(applied, desired *Resolved) []Change {
 			out = append(out, Change{Target: Target{Kind: "account", ID: a}, Field: "excluded", From: "yes", Direction: Notice})
 		}
 	}
+	out = append(out, excludedOUChanges(applied.ExcludedOUs, desired.ExcludedOUs)...)
 	out = append(out, recipientChanges(applied.AlertEmails, desired.AlertEmails)...)
 	out = append(out, aiChanges(applied.AI, desired.AI)...)
 	return out
@@ -193,7 +194,7 @@ func Stricter(applied, desired *Resolved) *Resolved {
 		applied = &Resolved{}
 	}
 	// Recipients stay as applied until a change to them is approved.
-	out := &Resolved{PayerAccountID: desired.PayerAccountID, ExcludedAccounts: desired.ExcludedAccounts, AlertEmails: applied.AlertEmails,
+	out := &Resolved{PayerAccountID: desired.PayerAccountID, ExcludedAccounts: desired.ExcludedAccounts, ExcludedOUs: desired.ExcludedOUs, AlertEmails: applied.AlertEmails,
 		AI: stricterAI(applied.AI, desired.AI)}
 	for _, d := range desired.Scopes {
 		a, ok := applied.Scope(d.Target)
@@ -236,6 +237,7 @@ func Equal(a, b *Resolved) bool {
 	}
 	if a.PayerAccountID != b.PayerAccountID || len(a.Scopes) != len(b.Scopes) ||
 		strings.Join(a.ExcludedAccounts, ",") != strings.Join(b.ExcludedAccounts, ",") ||
+		strings.Join(a.ExcludedOUs, ",") != strings.Join(b.ExcludedOUs, ",") ||
 		strings.Join(a.AlertEmails, ",") != strings.Join(b.AlertEmails, ",") ||
 		!equalAI(a.AI, b.AI) {
 		return false
@@ -246,4 +248,27 @@ func Equal(a, b *Resolved) bool {
 		}
 	}
 	return true
+}
+
+// excludedOUChanges lists OUs added to or removed from excluded_ous. Both are
+// notices: they change what is reported, not what is protected
+// (add-ou-exclusion D5).
+func excludedOUChanges(applied, desired []string) []Change {
+	was, now := map[string]bool{}, map[string]bool{}
+	for _, ou := range applied {
+		was[ou] = true
+	}
+	var out []Change
+	for _, ou := range desired {
+		now[ou] = true
+		if !was[ou] {
+			out = append(out, Change{Target: Target{Kind: "ou", ID: ou}, Field: "excluded", To: "yes", Direction: Notice})
+		}
+	}
+	for _, ou := range applied {
+		if !now[ou] {
+			out = append(out, Change{Target: Target{Kind: "ou", ID: ou}, Field: "excluded", From: "yes", Direction: Notice})
+		}
+	}
+	return out
 }

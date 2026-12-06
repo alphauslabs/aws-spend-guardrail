@@ -39,6 +39,12 @@ func (c Change) Sentence() string {
 	case "period":
 		return fmt.Sprintf("Change the budget period of %s from %s to %s.", t, c.From, c.To)
 	case "excluded":
+		if c.Target.Kind == "ou" {
+			if c.To != "" {
+				return fmt.Sprintf("Leave every account in %s out of protection on purpose, unless it is an account scope, so none is reported as unprotected.", t)
+			}
+			return fmt.Sprintf("Stop leaving the accounts in %s out on purpose, so each is reported if unprotected.", t)
+		}
 		if c.To != "" {
 			return fmt.Sprintf("Mark %s as left out of protection on purpose, so it isn't reported as unprotected.", t)
 		}

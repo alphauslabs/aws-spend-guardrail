@@ -339,7 +339,9 @@ func (f *fakeBudgets) setActual(name string, usd float64) {
 }
 
 type fakeOrg struct {
-	ous      map[string][]string
+	ous map[string][]string
+	// ouErr makes AccountsInOU fail for an OU with this error.
+	ouErr    map[string]error
 	attached map[string][]config.Target
 	accounts []Account
 }
@@ -385,6 +387,9 @@ func (o *fakeOrg) ParentOf(_ context.Context, account string) (string, error) {
 }
 
 func (o *fakeOrg) AccountsInOU(_ context.Context, id string) ([]string, error) {
+	if err := o.ouErr[id]; err != nil {
+		return nil, err
+	}
 	return append([]string(nil), o.ous[id]...), nil
 }
 
@@ -466,7 +471,7 @@ func newHarness(t *testing.T) *harness {
 		t: t, jennah: srv, client: c,
 		events: &events{}, alerts: &alerts{t: t}, state: newMemState(), budgets: newFakeBudgets(), subs: newFakeSubs(),
 		spend: &fakeSpend{byAccount: map[string]float64{}},
-		org:   &fakeOrg{ous: map[string][]string{}, attached: map[string][]config.Target{}},
+		org:   &fakeOrg{ous: map[string][]string{}, ouErr: map[string]error{}, attached: map[string][]config.Target{}},
 		now:   time.Date(2026, 11, 10, 9, 0, 0, 0, time.UTC),
 	}
 	h.g = h.newGuard()

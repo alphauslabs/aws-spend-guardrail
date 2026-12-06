@@ -4,6 +4,16 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 11).
+2. Update every guard of a payer org before publishing a config with `excluded_ous`: an older guard refuses the document as having an unknown field and keeps its previous config. To roll back, first publish a version without `excluded_ous`, then roll the package back.
+
+### Added
+- `excluded_ous` in the config: every active account in a listed OU, and in the OUs below it, counts as excluded, as if listed in `excluded_accounts`, unless it is named as an account scope. Membership is read from the organization at each check, so an account created in or moved into the OU is never reported as unprotected, or as not sharing usage metrics, and needs no config change. Adding or removing an excluded OU is a notice and applies at once. An excluded OU that is no longer in the organization excludes nothing and is reported once (`stale_scope` with `ou_id`, and a local alert); if the guard can't read an excluded OU, it reports nothing new that run. The heartbeat lists `excluded_ous`, and `guardrail preflight` leaves the OUs' accounts out of its metrics-link check.
+
+### Security-relevant
+None.
+
 ## [v0.3.2] - 2026-12-06
 
 ### Upgrade

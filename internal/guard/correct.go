@@ -44,7 +44,7 @@ const (
 // lowers a total, and each day adds only the difference, so it is idempotent.
 // Only the month counter changes. A Cost Explorer error leaves every counter
 // alone; the next day tries again.
-func (g *Guard) correctAIMonth(ctx context.Context, eff *config.Resolved, version int64) error {
+func (g *Guard) correctAIMonth(ctx context.Context, eff *config.Resolved, ex *Exclusions, version int64) error {
 	if g.Fast == nil || g.Fast.BedrockCost == nil || g.Fast.Engine == nil || eff == nil || eff.AI == nil {
 		return nil
 	}
@@ -57,7 +57,7 @@ func (g *Guard) correctAIMonth(ctx context.Context, eff *config.Resolved, versio
 	store := g.Fast.Engine.Store
 	accounts := make([]string, 0, len(bills))
 	for a := range bills {
-		if !eff.Excluded(a) {
+		if !ex.Excluded(a) {
 			accounts = append(accounts, a)
 		}
 	}

@@ -22,13 +22,17 @@ func (g *Guard) CheckCoverage(ctx context.Context) error {
 	if st.Effective == nil {
 		return nil // nothing configured yet, so nothing to compare with
 	}
-	return g.coverage(ctx, st.Effective, st.AppliedVersion)
+	ex, err := g.exclusionsFor(ctx, st.Effective)
+	if err != nil {
+		return err // reports nothing new until the excluded OUs can be read
+	}
+	return g.coverage(ctx, st.Effective, ex, st.AppliedVersion)
 }
 
 // coverage reports active accounts that no scope covers and no exclusion
 // names, and account scopes whose account isn't in the organization. Each
 // account is reported once until it is covered or excluded again.
-func (g *Guard) coverage(ctx context.Context, eff *config.Resolved, version int64) error {
+func (g *Guard) coverage(ctx context.Context, eff *config.Resolved, ex *Exclusions, version int64) error {
 	accounts, err := g.Org.ListAccounts(ctx)
 	if err != nil {
 		return fmt.Errorf("list accounts: %w", err)
@@ -60,12 +64,15 @@ func (g *Guard) coverage(ctx context.Context, eff *config.Resolved, version int6
 	}
 	var unprotected []string
 	for id := range active {
-		if !covered[id] && !eff.Excluded(id) {
+		if !covered[id] && !ex.Excluded(id) {
 			unprotected = append(unprotected, id)
 		}
 	}
 	sort.Strings(unprotected)
 	sort.Strings(stale)
+	// Excluded OUs the organization doesn't have are stale too, reported
+	// under their OU id (add-ou-exclusion D4).
+	stale = append(stale, ex.Stale...)
 
 	var errs []error
 	newUnprotected, err := g.reportOnce(ctx, schema.KindUnprotected, unprotected, version, func(id string) map[string]any {
@@ -78,7 +85,15 @@ func (g *Guard) coverage(ctx context.Context, eff *config.Resolved, version int6
 	if err != nil {
 		errs = append(errs, err)
 	}
-	newStale, err := g.reportOnce(ctx, schema.KindStaleScope, stale, version, func(id string) map[string]any {
+	newStale, err := g.reportOnceScoped(ctx, schema.KindStaleScope, stale, version, func(id string) string {
+		if strings.HasPrefix(id, "ou-") {
+			return "ou:" + id
+		}
+		return "account:" + id
+	}, func(id string) map[string]any {
+		if strings.HasPrefix(id, "ou-") {
+			return map[string]any{"ou_id": id, "what": staleExcludedOU}
+		}
 		return map[string]any{"account_id": id, "what": "an account scope names an account that is not an active member of the organization"}
 	})
 	if err != nil {
@@ -93,16 +108,27 @@ func (g *Guard) coverage(ctx context.Context, eff *config.Resolved, version int6
 		g.alert(ctx, fmt.Sprintf("guardrail: %d unprotected account(s)", len(newUnprotected)),
 			"These active accounts have no budget: no scope covers them and they aren't excluded. Add each to the config as a scope, or to excluded_accounts if leaving it out is intended.\n"+strings.Join(lines, "\n"))
 	}
-	if len(newStale) > 0 {
-		var ids []string
-		for _, d := range newStale {
-			ids = append(ids, fmt.Sprint(d["account_id"]))
+	var staleAccounts, staleOUs []string
+	for _, d := range newStale {
+		if ou, ok := d["ou_id"]; ok {
+			staleOUs = append(staleOUs, fmt.Sprint(ou))
+		} else {
+			staleAccounts = append(staleAccounts, fmt.Sprint(d["account_id"]))
 		}
-		g.alert(ctx, fmt.Sprintf("guardrail: %d stale scope(s)", len(newStale)),
-			"These account scopes name accounts that are not active members of the organization: "+strings.Join(ids, ", ")+". Remove them from the config.")
+	}
+	if len(staleAccounts) > 0 {
+		g.alert(ctx, fmt.Sprintf("guardrail: %d stale scope(s)", len(staleAccounts)),
+			"These account scopes name accounts that are not active members of the organization: "+strings.Join(staleAccounts, ", ")+". Remove them from the config.")
+	}
+	if len(staleOUs) > 0 {
+		g.alert(ctx, fmt.Sprintf("guardrail: %d excluded OU(s) not in the organization", len(staleOUs)),
+			"These OUs in excluded_ous are not in the organization, so they exclude nothing: "+strings.Join(staleOUs, ", ")+". Accounts they used to hold are reported if no scope covers them. Remove the OUs from excluded_ous, or exclude the OU the accounts are in now.")
 	}
 	return errors.Join(errs...)
 }
+
+// staleExcludedOU is the stale_scope detail for an excluded OU that is gone.
+const staleExcludedOU = "an excluded OU is not in the organization"
 
 // reportOnce records an event for each account in current that wasn't
 // already reported for this kind, and forgets accounts that no longer are,

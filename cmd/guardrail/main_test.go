@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/alphauslabs/aws-spend-guardrail/config"
+	"github.com/alphauslabs/aws-spend-guardrail/internal/guard"
 )
 
 func TestInstallLinkPrintsOnlyTheURL(t *testing.T) {
@@ -112,5 +115,53 @@ func TestPreflightMetricRegions(t *testing.T) {
 	var errb bytes.Buffer
 	if err := run(context.Background(), []string{"preflight", "--mantle-regions", "us-east-1", "x.json"}, &out, &errb); err == nil || !strings.Contains(err.Error(), "mantle-regions") {
 		t.Fatalf("the old flag must be refused: %v", err)
+	}
+}
+
+// metricsOrgFake is an organization with accounts and OU members.
+type metricsOrgFake struct {
+	accounts []guard.Account
+	ous      map[string][]string
+}
+
+func (o metricsOrgFake) ListAccounts(context.Context) ([]guard.Account, error) {
+	return o.accounts, nil
+}
+
+func (o metricsOrgFake) AccountsInOU(_ context.Context, id string) ([]string, error) {
+	m, ok := o.ous[id]
+	if !ok {
+		return nil, guard.ErrOUNotFound
+	}
+	return m, nil
+}
+
+// An unlinked account in an excluded OU isn't listed as missing; a missing
+// excluded OU is a warning (add-ou-exclusion D7).
+func TestPreflightMetricsLeavesOutExcludedOUs(t *testing.T) {
+	org := metricsOrgFake{
+		accounts: []guard.Account{
+			{ID: "111122223333", State: "ACTIVE"},
+			{ID: "222200000001", State: "ACTIVE"},
+		},
+		ous: map[string][]string{"ou-ab12-11112222": {"222200000001"}},
+	}
+	links := func(context.Context, string) (string, map[string]bool, error) {
+		return "arn:aws:oam:us-east-1:123456789012:sink/s1", map[string]bool{"111122223333": true}, nil
+	}
+	eff := &config.Resolved{PayerAccountID: "123456789012", ExcludedOUs: []string{"ou-ab12-11112222"}}
+	var out bytes.Buffer
+	if err := checkMetricLinks(context.Background(), eff, org, links, []string{"us-east-1"}, &out); err != nil {
+		t.Fatalf("an excluded OU's unlinked account must not fail preflight: %v", err)
+	}
+	if !strings.Contains(out.String(), "1 of 1 active accounts linked") {
+		t.Fatalf("output %q", out.String())
+	}
+
+	eff.ExcludedOUs = []string{"ou-ab12-99998888"}
+	out.Reset()
+	err := checkMetricLinks(context.Background(), eff, org, links, []string{"us-east-1"}, &out)
+	if err == nil || !strings.Contains(err.Error(), "222200000001") || !strings.Contains(out.String(), "warning: excluded OU ou-ab12-99998888 is not in the organization") {
+		t.Fatalf("missing OU: err %v, output %q", err, out.String())
 	}
 }

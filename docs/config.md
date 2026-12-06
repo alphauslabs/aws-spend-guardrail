@@ -23,6 +23,7 @@ The schema is [`config/schema.json`](../config/schema.json), also printed by `gu
 | `defaults` | no | Values every scope takes unless it sets its own. Same fields as a scope's settings below. |
 | `scopes` | yes | The accounts and OUs protected by a budget. May be empty. |
 | `excluded_accounts` | no | Accounts left out of protection on purpose, such as an SSO or shared-services account. The guard never reports them as unprotected. The payer account always counts as excluded. An account can't be both excluded and a scope. |
+| `excluded_ous` | no | OUs whose accounts are left out of protection on purpose, such as an OU that holds accounts with only Savings Plans fees. Every active account in the OU, and in the OUs below it, counts as excluded as if listed in `excluded_accounts`, except an account named as an account scope, which stays protected. Membership is read from the organization at each check, so an account created in or moved into the OU needs no config change. An OU can't be both excluded and a scope, and the organization root can't be excluded. See [accounts nobody protects](operating.md#accounts-nobody-protects). |
 | `alert_emails` | no | Up to 20 email addresses that receive the guard's local alerts, besides the stack's `AlertEmail`. Adding or removing one needs approval (see below). Each address gets a confirmation email from AWS and receives alerts only after confirming. See [alert recipients](operating.md#alert-recipients). |
 
 ### Scope
@@ -50,6 +51,7 @@ A document is invalid, and the guard keeps the last valid config, when it:
 - has more than 100 scopes in `enforce` once defaults are applied. Each enforcing scope needs a budget action in the payer account, and AWS allows 100 per account. Group accounts into OU scopes, or set some scopes to `dry-run`;
 - names the payer account or the organization root (`r-...`) as a scope;
 - lists an account both in `excluded_accounts` and as an account scope, or lists an exclusion twice;
+- lists an OU both in `excluded_ous` and as an OU scope, or lists the organization root in `excluded_ous`;
 - lists an alert recipient that isn't a plain email address (`Ops <ops@example.com>` is refused), lists one twice (case doesn't matter), or lists more than 20;
 - contains an `approvers` field. Who approves a loosening is set in the stack, not in Jennah, so that someone who can write config can't choose who approves it.
 - has an `ai` section with an unknown field, a negative cap or price, an account or OU named twice, the organization root as a scope, or a malformed region, caller ARN, or cutoff id.
@@ -103,7 +105,7 @@ The guard compares each new version with the config in force, field by field:
 | Higher `ceiling_usd` or `threshold_pct` | loosening |
 | `enforce` to `dry-run`, `B` to `A`, `stay_frozen` to `auto_lift` | loosening |
 | Any change of `period` | loosening |
-| Account added to or removed from `excluded_accounts` | notice: applies at once, no approval, since it changes what's reported, not what's protected |
+| Account added to or removed from `excluded_accounts`, or OU added to or removed from `excluded_ous` | notice: applies at once, no approval, since it changes what's reported, not what's protected |
 | Address added to or removed from `alert_emails` | needs approval, like a loosening: removing one can silence freeze alerts, and adding one can send them to someone outside the MSP. This holds in a first version too. |
 | AI: a lower cap, a scope added, a model, region, or API-key caller removed, a higher price, `dry-run` to `enforce`, `unknown_models` `count` to `cutoff`, `unmeasured_calls` `allow` to `cutoff`, a kind added to a scope's `blocked` | tightening |
 | AI: a higher or removed cap, a scope removed, a model, region, or API-key caller added, a lower, new, or removed price, `enforce` to `dry-run`, a lift added, `unknown_models` `cutoff` to `count` (also in a first version), `unmeasured_calls` `cutoff` to `allow` (also in a first version), a kind removed from a scope's `blocked` | loosening |

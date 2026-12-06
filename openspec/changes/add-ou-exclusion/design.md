@@ -22,7 +22,7 @@ The config decoder refuses unknown fields, so a guard from before this change re
 
 ### D1. `excluded_ous` in the document; membership is not part of `Resolved`
 
-The document gains `excluded_ous` (OU ids). `Resolved` carries the list, sorted, but not its members: membership is organization state, not config, and resolving it at apply time would freeze it until the next version. Validation, which needs no AWS access, checks only the form: each id matches `ou-`, none repeats, none is also an OU scope, and none is the root (`r-...` ids are refused by the pattern).
+The document gains `excluded_ous` (OU ids). `Resolved` carries the list, sorted, but not its members: membership is organization state, not config, and resolving it at apply time would freeze it until the next version. Validation, which needs no AWS access, checks only the form: each id matches `ou-`, none repeats, none is also an OU scope, and none is the root (a root id matches the OU id pattern, as for OU scopes, so that it can be refused with a clear message).
 
 Alternative: accept a root id to mean "exclude everything not scoped". Rejected: it would silence every new-account report, which is the check's whole purpose.
 

@@ -16,6 +16,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/organizations"
+	orgtypes "github.com/aws/aws-sdk-go-v2/service/organizations/types"
 	"github.com/aws/aws-sdk-go-v2/service/sns"
 )
 
@@ -80,6 +81,9 @@ func (o *Org) AccountsInOU(ctx context.Context, ouID string) ([]string, error) {
 		for {
 			p, err := o.API.ListAccountsForParent(ctx, &organizations.ListAccountsForParentInput{ParentId: aws.String(parent), NextToken: token})
 			if err != nil {
+				if parent == ouID && isOUNotFound(err) {
+					return nil, fmt.Errorf("%s: %w: %w", ouID, guard.ErrOUNotFound, err)
+				}
 				return nil, err
 			}
 			for _, a := range p.Accounts {
@@ -456,3 +460,11 @@ var (
 	_ guard.StateStore = (*State)(nil)
 	_ guard.Alerter    = (*Alerts)(nil)
 )
+
+// isOUNotFound reports whether Organizations refused a parent because it
+// doesn't exist.
+func isOUNotFound(err error) bool {
+	var p *orgtypes.ParentNotFoundException
+	var o *orgtypes.OrganizationalUnitNotFoundException
+	return errors.As(err, &p) || errors.As(err, &o)
+}

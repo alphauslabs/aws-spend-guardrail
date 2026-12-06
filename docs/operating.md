@@ -134,7 +134,7 @@ It prints one URL. Options you leave out stay empty in the console form. The lin
 
 ## Accounts nobody protects
 
-Once a day, the guard compares the organization's active accounts with the config. An account that no scope covers (directly, or through a scoped OU) and that isn't in `excluded_accounts` is reported once:
+Once a day, the guard compares the organization's active accounts with the config. An account that no scope covers (directly, or through a scoped OU) and that isn't excluded (in `excluded_accounts`, or in an OU in `excluded_ous`) is reported once:
 
 - an `unprotected_account` event in the payer org's inbox in Jennah, with the account's id, name, and parent (root or OU);
 - a local alert. The first run after install sends one alert listing all of them.
@@ -142,6 +142,11 @@ Once a day, the guard compares the organization's active accounts with the confi
 A scoped account that's no longer an active member of the organization is reported the same way, as `stale_scope`.
 
 To act on a report, publish a new version that either adds the account as a scope (a tightening, so it applies at once) or adds it to `excluded_accounts` (applies at once, no approval). It's reported again only if it lapses later.
+
+**Excluding an OU.** When accounts of one kind keep joining and are all left out on purpose (for example, accounts that hold only Savings Plans fees), put them in their own OU and list it in `excluded_ous` instead of excluding each id. Every active account in the OU, and in the OUs below it, then counts as excluded, read from the organization at each check: an account created in or moved into the OU is never reported, and one moved out of it is reported at the next check if no scope covers it. An account named as an account scope stays protected even inside an excluded OU. Excluded OUs' accounts are also left out of the report of accounts not sharing usage metrics and of the monthly AI correction, as excluded accounts are. Adding or removing an excluded OU applies at once, with no approval.
+
+- An excluded OU that is no longer in the organization excludes nothing. It's reported once, as a `stale_scope` event with its `ou_id` and a local alert (`guardrail: 1 excluded OU(s) not in the organization`), and the accounts it held are reported if no scope covers them.
+- If the guard can't read an excluded OU's accounts (for example, Organizations is throttling), it reports nothing new on that run, rather than reporting the OU's accounts as unprotected, and checks again on the next.
 
 New accounts are found at the daily run, 00:15 UTC. With the stack parameter `ReactToAccountEvents=true`, they're found within minutes of being created, invited, or moved, but only if a CloudTrail trail in the payer account records management events. Without a trail, those events never reach EventBridge.
 
@@ -191,7 +196,7 @@ The newest `heartbeat` event in the inbox is the guard's state as it last record
 
 - `scopes`: every scope in force, with its `target`, `mode`, `ceiling_usd`, `threshold_pct`, `period`, `freeze_style`, and `actual_usd` as Budgets last reported it. A frozen scope has `frozen` with `since`, `how`, and `policy_id`. A freeze still in place for a scope no longer in the config is listed with `in_config: false`.
 - `pending`: the loosening waiting for approval, with its `version`, `approval_id`, and `earliest_apply_at`.
-- `excluded` and `unprotected`: the accounts left out on purpose, and those reported as covered by no scope.
+- `excluded`, `excluded_ous`, and `unprotected`: the accounts and OUs left out on purpose (the OUs as configured, not their accounts), and the accounts reported as covered by no scope.
 - `ai`, with the AI guard on: its `mode`, the accounts in `cutoffs`, whether the `trail` is stalled, and `unknown_models`. With a block policy, `blocked` gives the `accounts` and kinds it denies (as the guard last wrote it), whether it is `attached`, and any `failing` write it is retrying. With mantle regions watched, `mantle` gives each region in `regions` with whether its usage can be `read` (and the `error` when not), and the accounts reported as `unlinked`, per region.
 - `account_names`: id to name for the accounts the state above mentions, as the alerts name them (listed at most an hour before). It is left out when the guard can't list the organization's accounts, and an account with no name is left out of it. A rename alone doesn't write a heartbeat; the next one carries the new name.
 - `applied_version`, `effective_version`, `keys`, `guard_version`, and `code_sha256`, as before, and `state_layout`, which changes when this shape does.

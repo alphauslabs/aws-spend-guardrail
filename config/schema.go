@@ -38,7 +38,7 @@ var (
 		"month_end":    {MonthEndAutoLift, MonthEndStayFrozen},
 	}
 
-	documentFields = []string{"payer_account_id", "defaults", "scopes", "excluded_accounts", "alert_emails", "ai"}
+	documentFields = []string{"payer_account_id", "defaults", "scopes", "excluded_accounts", "excluded_ous", "alert_emails", "ai"}
 	settingsFields = []string{"period", "threshold_pct", "freeze_style", "mode", "month_end"}
 	scopeFields    = append([]string{"account_id", "ou_id", "ceiling_usd"}, settingsFields...)
 )
@@ -76,6 +76,23 @@ func checkSchema(raw []byte) []Problem {
 			for i, id := range ids {
 				field := fmt.Sprintf("excluded_accounts[%d]", i)
 				c.pattern(field, id, accountIDRe, "a 12-digit account id")
+				if s := string(id); seen[s] {
+					c.add(field, "is listed twice")
+				} else {
+					seen[s] = true
+				}
+			}
+		}
+	}
+	if v, ok := top["excluded_ous"]; ok {
+		var ids []json.RawMessage
+		if err := json.Unmarshal(v, &ids); err != nil || isNull(v) {
+			c.add("excluded_ous", "must be an array of OU ids")
+		} else {
+			seen := map[string]bool{}
+			for i, id := range ids {
+				field := fmt.Sprintf("excluded_ous[%d]", i)
+				c.pattern(field, id, ouIDRe, "an OU id like ou-ab12-cd34ef56")
 				if s := string(id); seen[s] {
 					c.add(field, "is listed twice")
 				} else {

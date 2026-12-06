@@ -63,7 +63,10 @@ type Document struct {
 	Defaults         *Settings `json:"defaults,omitempty"`
 	Scopes           []Scope   `json:"scopes"`
 	ExcludedAccounts []string  `json:"excluded_accounts,omitempty"`
-	AlertEmails      []string  `json:"alert_emails,omitempty"`
+	// ExcludedOUs are OUs whose member accounts, at any depth, are excluded
+	// like ExcludedAccounts (add-ou-exclusion D1).
+	ExcludedOUs []string `json:"excluded_ous,omitempty"`
+	AlertEmails []string `json:"alert_emails,omitempty"`
 	// AI configures the AI pack; nil means the AI pack has no config.
 	AI *AISection `json:"ai,omitempty"`
 }
@@ -103,6 +106,10 @@ type Resolved struct {
 	// ExcludedAccounts are left out of protection on purpose, sorted. They
 	// change what the guard reports, not what it protects.
 	ExcludedAccounts []string `json:"excluded_accounts,omitempty"`
+	// ExcludedOUs are OUs whose member accounts are excluded, sorted. Their
+	// members are organization state, read when exclusion is checked, not
+	// part of the config (add-ou-exclusion D1).
+	ExcludedOUs []string `json:"excluded_ous,omitempty"`
 	// AlertEmails receive local alerts besides the stack's AlertEmail,
 	// lowercased and sorted. Changing them needs approval.
 	AlertEmails []string `json:"alert_emails,omitempty"`
@@ -110,8 +117,9 @@ type Resolved struct {
 	AI *ResolvedAI `json:"ai,omitempty"`
 }
 
-// Excluded reports whether an account is excluded on purpose. The payer
-// account always is.
+// Excluded reports whether an account is excluded on purpose by id. The
+// payer account always is. It doesn't know excluded OUs' members; the guard
+// reads those from the organization (add-ou-exclusion D2).
 func (r *Resolved) Excluded(account string) bool {
 	if account == r.PayerAccountID {
 		return true
@@ -140,6 +148,10 @@ func (d *Document) Resolve() *Resolved {
 	if len(d.ExcludedAccounts) > 0 {
 		r.ExcludedAccounts = append([]string(nil), d.ExcludedAccounts...)
 		sort.Strings(r.ExcludedAccounts)
+	}
+	if len(d.ExcludedOUs) > 0 {
+		r.ExcludedOUs = append([]string(nil), d.ExcludedOUs...)
+		sort.Strings(r.ExcludedOUs)
 	}
 	for _, e := range d.AlertEmails {
 		r.AlertEmails = append(r.AlertEmails, strings.ToLower(e))
@@ -292,6 +304,21 @@ func checkSemantics(d *Document, opts Options) []Problem {
 			probs = append(probs, Problem{
 				Field:   fmt.Sprintf("excluded_accounts[%d]", i),
 				Message: fmt.Sprintf("account %s is also a scope; an account can't be both protected and excluded", a),
+			})
+		}
+	}
+	for i, ou := range d.ExcludedOUs {
+		field := fmt.Sprintf("excluded_ous[%d]", i)
+		if strings.HasPrefix(ou, "r-") {
+			probs = append(probs, Problem{
+				Field:   field,
+				Message: "the organization root cannot be excluded: it would leave every account out, and no new account would ever be reported; name OUs instead",
+			})
+		}
+		if _, ok := seen[Target{Kind: "ou", ID: ou}]; ok {
+			probs = append(probs, Problem{
+				Field:   field,
+				Message: fmt.Sprintf("OU %s is also a scope; an OU can't be both protected and excluded", ou),
 			})
 		}
 	}

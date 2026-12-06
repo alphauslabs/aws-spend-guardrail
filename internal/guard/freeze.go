@@ -152,17 +152,24 @@ func (g *Guard) Daily(ctx context.Context) error {
 		errs = append(errs, err)
 	}
 	if st.Effective != nil {
-		if err := g.coverage(ctx, st.Effective, st.AppliedVersion); err != nil {
+		// One exclusion set for every check below. If the excluded OUs can't
+		// be read, the checks wait for the next run rather than report
+		// excluded accounts (add-ou-exclusion D2, D4).
+		if ex, err := g.exclusionsFor(ctx, st.Effective); err != nil {
 			errs = append(errs, err)
-		}
-		if err := g.mantleCoverage(ctx, st.Effective, st.AppliedVersion); err != nil {
-			errs = append(errs, err)
-		}
-		if err := g.ultrafastUnseen(ctx, st.Effective, st.AppliedVersion); err != nil {
-			errs = append(errs, err)
-		}
-		if err := g.correctAIMonth(ctx, st.Effective, st.AppliedVersion); err != nil {
-			errs = append(errs, err)
+		} else {
+			if err := g.coverage(ctx, st.Effective, ex, st.AppliedVersion); err != nil {
+				errs = append(errs, err)
+			}
+			if err := g.mantleCoverage(ctx, st.Effective, ex, st.AppliedVersion); err != nil {
+				errs = append(errs, err)
+			}
+			if err := g.ultrafastUnseen(ctx, st.Effective, ex, st.AppliedVersion); err != nil {
+				errs = append(errs, err)
+			}
+			if err := g.correctAIMonth(ctx, st.Effective, ex, st.AppliedVersion); err != nil {
+				errs = append(errs, err)
+			}
 		}
 	}
 	if err := g.checkBlocked(ctx); err != nil {

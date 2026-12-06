@@ -21,7 +21,7 @@ import (
 // trail showed no ultrafast call for that day: a sign AWS records the tier
 // where the guard doesn't look, so those calls were priced as standard
 // (add-tier-pricing D10).
-func (g *Guard) ultrafastUnseen(ctx context.Context, eff *config.Resolved, version int64) error {
+func (g *Guard) ultrafastUnseen(ctx context.Context, eff *config.Resolved, ex *Exclusions, version int64) error {
 	if g.Fast == nil || g.Fast.Ultrafast == nil || len(g.Fast.MetricRegions) == 0 || eff.AI == nil {
 		return nil
 	}
@@ -45,7 +45,7 @@ func (g *Guard) ultrafastUnseen(ctx context.Context, eff *config.Resolved, versi
 			continue
 		}
 		for _, u := range used {
-			if eff.Excluded(u.Account) {
+			if ex.Excluded(u.Account) {
 				continue
 			}
 			k := u.Account + "|" + ai.ModelKey(u.Model)
