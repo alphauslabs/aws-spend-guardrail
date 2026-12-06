@@ -212,11 +212,15 @@ Each heartbeat event SHALL list every scope in force with its target, mode, ceil
 - **THEN** the next heartbeat lists that scope as frozen since 03:02 UTC, with how it was frozen, beside its ceiling and threshold
 
 ### Requirement: The heartbeat names the pending loosening and the accounts left out
-Each heartbeat SHALL name the pending loosening, if any, with its version, approval id, and earliest apply time, and SHALL list the excluded accounts and the accounts reported as unprotected.
+Each heartbeat SHALL name the pending loosening, if any, with its version, approval id, and earliest apply time, and SHALL list the excluded accounts, the excluded OUs, and the accounts reported as unprotected.
 
 #### Scenario: A pending loosening
 - **WHEN** version 11 is waiting for approval `98319342`
 - **THEN** the heartbeat names version 11, that approval id, and the earliest time it can apply
+
+#### Scenario: Excluded OUs
+- **WHEN** the config in force lists `ou-ab12-cd34ef56` in `excluded_ous`
+- **THEN** each heartbeat lists that OU id among the excluded OUs, next to the excluded accounts
 
 ### Requirement: The heartbeat carries the AI guard's state when it is on
 When the AI guard is on, each heartbeat SHALL give its mode, the accounts cut off with their rule and since when, whether the trail is stalled, how unpriced models are treated, the accounts and kinds the block policy denies and whether it is attached, and each watched mantle region with whether its usage can be read and the accounts not linked in it. When it is off, the heartbeat SHALL have no AI section.
