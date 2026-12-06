@@ -24,7 +24,8 @@
 
 ## 5. Live check (the second payer org, with the user's OK)
 
-- [ ] 5.1 Release and deploy to e2e and the second payer org. In the second payer org, with the user's OK, create a CloudWatch observability sink in ap-northeast-1 and link a production account's metrics to it, set `MetricRegions=ap-northeast-1`, and confirm: cache metrics arrive, record the `ModelId` value seen for global-profile Opus calls in `docs/aws-facts.md`, a day's estimate (trail plus cache metrics) is within about 15% of Cost Explorer's Claude cost for that day, and the first monthly correction is small once metrics flow.
+- [x] 5.1 Release and deploy to e2e and the second payer org. In the second payer org, with the user's OK, create a CloudWatch observability sink in ap-northeast-1 and link a production account's metrics to it, set `MetricRegions=ap-northeast-1`, and confirm: cache metrics arrive, record the `ModelId` value seen for global-profile Opus calls in `docs/aws-facts.md`, a day's estimate (trail plus cache metrics) is within about 15% of Cost Explorer's Claude cost for that day, and the first monthly correction is small once metrics flow.
+  - Checked 2026-12-06: the 2026-12-03 day estimate was 2.4% above Cost Explorer's Claude cost for the production account and matched it for the three small accounts; the first correction after metrics flowed (2026-12-04) added 2.9% of the month's bill, and there were none after it.
 
 ## Workflow follow-up
 
