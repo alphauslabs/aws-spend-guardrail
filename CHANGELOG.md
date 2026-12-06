@@ -4,6 +4,17 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+## [v0.3.2] - 2026-12-06
+
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 11).
+
+### Fixed
+- A scope spending under 0.01 USD this period no longer gets "budget ... hasn't caught up" and later "caught up" alerts. Budgets doesn't show fractions of a cent, so after 48 hours a watched budget at zero was reported as lagging when Cost Explorer showed, for example, 0.00006 USD of S3 (printed as 0.00 USD). Past 48 hours, the guard now treats Cost Explorer spend under 0.01 USD as none and ends the watch quietly.
+
+### Security-relevant
+None.
+
 ## [v0.3.1] - 2026-12-04
 
 ### Upgrade
