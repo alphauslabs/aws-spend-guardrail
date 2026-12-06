@@ -76,7 +76,7 @@ From template revision 9, the stack also holds the SSM parameter `/spend-guardra
 
 Revision 11 renames the `MantleRegions` parameter `MetricRegions`. A stack that had `MantleRegions` set loses it on the update, so pass `MetricRegions` with the same regions (with `aws cloudformation deploy`, add `MetricRegions=us-east-1,us-west-2` to the overrides; in the console, fill it in).
 
-Always update the template and the package together. A guard whose stack template is older than its code needs keeps running, but sends one alert ("stack template is older than this guard needs") and records `template_revision` and `template_revision_needed` in its heartbeat until the template is updated. A `GuardVersion` that doesn't match the running code is alerted once and recorded as `stack_guard_version`; events always report the version built into the code.
+Always update the template and the package together. A guard whose stack template is older than its code needs keeps running, but sends one alert ("stack template is older than this guard needs") and records `template_revision` and `template_revision_needed` in its heartbeat until the template is updated. A `GuardVersion` that doesn't match the running code is alerted once and recorded as `stack_guard_version`; events always report the version built into the code. Each alert is sent once the mismatch has lasted 10 minutes, not when the guard first sees it: during a stack update, a run can start in the few seconds between the function's settings changing and its code changing, and see the new label with the old code. The heartbeat records the mismatch at once.
 
 ## 6. Check it
 

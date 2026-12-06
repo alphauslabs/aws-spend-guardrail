@@ -87,6 +87,7 @@ type memState struct {
 	reported map[string]map[string]time.Time
 	digest   string
 	meta     map[string][]byte
+	reads    int // calls to Reported
 }
 
 func (m *memState) Meta(_ context.Context, name string, v any) (bool, error) {
@@ -121,6 +122,7 @@ func newMemState() *memState {
 }
 
 func (m *memState) Reported(_ context.Context, kind string) (map[string]time.Time, error) {
+	m.reads++
 	out := map[string]time.Time{}
 	for k, v := range m.reported[kind] {
 		out[k] = v

@@ -79,8 +79,9 @@ Limitations:
 - `tools/`: release checks (changelog, pinned actions, deterministic zip).
 - `docs/`: install, operating, config, AI guard, verify, and upgrade guides.
 - `openspec/`: specs and change proposals managed with [OpenSpec](https://github.com/Fission-AI/OpenSpec).
+- `.githooks/`: a pre-commit hook that scans staged changes for secrets with gitleaks (rules in `.gitleaks.toml`).
 
-Build with `make` (CLI in `bin/guardrail`, function package in `bin/guard.zip`), test with `make test`.
+Build with `make` (CLI in `bin/guardrail`, function package in `bin/guard.zip`), test with `make test`. Run `make hooks` once per clone to turn on the pre-commit secret scan, and `make secrets` to scan the whole history, as CI does.
 
 ## License
 

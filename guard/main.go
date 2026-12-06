@@ -278,6 +278,9 @@ func (a *app) handle(ctx context.Context, raw json.RawMessage) (any, error) {
 	if a.g == nil && r != routeOutbox {
 		return nil, fmt.Errorf("the outbox function only writes queued events, not %s", r)
 	}
+	if a.g != nil {
+		a.g.CheckHeldDeployment(ctx)
+	}
 	switch r {
 	case routeTeardown:
 		var ev cfn.Event

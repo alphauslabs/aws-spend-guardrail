@@ -300,6 +300,10 @@ type Guard struct {
 	// Sleep waits between reads while AWS resets a budget action. Nil uses
 	// time.Sleep; tests replace it.
 	Sleep func(time.Duration)
+
+	// deploymentHeld is set while this instance has seen a deployment
+	// mismatch it hasn't alerted yet (hold-deployment-alerts D2).
+	deploymentHeld bool
 }
 
 func (g *Guard) now() time.Time {
