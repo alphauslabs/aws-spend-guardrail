@@ -4,6 +4,8 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+## [v0.4.0] - 2026-12-06
+
 ### Upgrade
 1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 11).
 2. Update every guard of a payer org before publishing a config with `excluded_ous`: an older guard refuses the document as having an unknown field and keeps its previous config. To roll back, first publish a version without `excluded_ous`, then roll the package back.
