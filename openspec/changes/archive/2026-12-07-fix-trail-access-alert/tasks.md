@@ -12,4 +12,4 @@
 ## 3. Docs and release
 
 - [x] 3.1 `docs/ai-guard.md` ("When the trail stops"): what the alert says for an access error and what to check. `CHANGELOG.md` under Unreleased. No em dashes, serial comma, no customer names or account ids.
-- [ ] 3.2 Fixture test, changelogcheck, pincheck, and govulncheck; with the user's OK, release a patch and deploy it to the three payers.
+- [x] 3.2 Fixture test, changelogcheck, pincheck, and govulncheck; with the user's OK, release a patch and deploy it to the three payers.
