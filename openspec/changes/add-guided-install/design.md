@@ -4,18 +4,16 @@
 
 - The template takes its keys as two secret ARNs (`ReaderSecretArn`, `WriterSecretArn`). They feed the function's environment (`READER_SECRET_ARN`, `WRITER_SECRET_ARN`) and the role's `secretsmanager:GetSecretValue` statement.
 - The template takes its package as `FunctionPackageBucket` and `FunctionPackageKey`, and `verifiable-releases` forbids it from naming any bucket of ours. Releases are built by public CI from a tag, reproducible, and Sigstore-signed. The guard reports its code hash in every heartbeat.
-- `add-install-link` (4 of 5 tasks done, not archived) introduces `guard-install`, `ExpectedPayerAccountId`, and `guardrail install-link`. It lists hosting our own files as a non-goal.
-- Coverage (`internal/guard/coverage.go`) runs at the daily run and on account events, and only once a config is applied. The SCP slot check exists as `awsx.CheckSCPSlots`, used by `guardrail preflight`. Nothing checks whether SCPs are enabled.
-- The heartbeat (`internal/guard/heartbeat.go`) carries `state_layout` 1. A heartbeat is written daily and whenever the snapshot's digest changes.
-- Jennah API keys are `jennah_sk_` followed by base64url (no commas).
-- `add-mantle-usage` and `add-regional-prices` are in flight and edit the template and `internal/guard`. `add-regional-prices` claims template revision 4.
+- `add-install-link` (archived 2026-11-30) introduced `guard-install`, `ExpectedPayerAccountId`, and `guardrail install-link`. It lists hosting our own files as a non-goal.
+- `add-first-run-report` (split out of this change on 2026-12-07) gives a new install's first report and the heartbeat's `org` section, which the guide reads. It takes template revision 12; the template was at 11 when this was written.
+- The template also takes `PricePublisherSecretArn` for stacks that publish shared prices. An install code covers only the reader and writer keys; price publishing stays on its ARN.
+- Jennah API keys are `jennah_sk_` followed by 32 random bytes in base64url (no commas).
 
 ## Goals / Non-Goals
 
 **Goals:**
 - A person with no terminal can install the guard from Jennah's guided setup. The setup provides the install code, and the link points at the hosted files.
 - Existing installs, pipelines, and the own-bucket path keep working unchanged.
-- The guided setup can confirm its steps from the inbox within minutes of the stack being created.
 
 **Non-Goals:**
 - Enrollment without a pasted code. The stack would prove its account to Jennah (a presigned `sts:GetCallerIdentity`) and fetch its keys. This is a later change, and the guide is shaped so it can replace the paste step.
@@ -61,41 +59,17 @@ Moving an install from ARNs to an install code, or back, is allowed, but the doc
 
 Alternative considered: a mirror service outside the release workflow. That would break "every asset is built by that workflow run" in spirit, and add an unsigned step.
 
-### D5: First-run coverage hooks into the install check
+### D5, D6: Moved
 
-`checkInstall` already knows when a run is a new install's first. That run sets a flag in the state. The run that applies a version, which is the same run in a fresh install, calls `coverage` when the flag is set and then clears it. A restart with state intact never sets the flag.
-
-An empty `scopes` list already resolves to an effective config, so coverage has something to compare against. The existing once-only reporting means the next daily run reports nothing new.
-
-### D6: SCP readiness in the heartbeat's `org` section
-
-The `org` section looks like this:
-
-```
-"org": {
-  "checked": true,
-  "scps_enabled": true,
-  "full_targets": [ { "target": "ou-ab12-cd34ef56", "attached": 10 } ]
-}
-```
-
-When a call fails, the section is `{"checked": false, "error": "<short reason>"}`.
-
-- `scps_enabled` comes from `organizations:ListRoots`: the root's policy types include `SERVICE_CONTROL_POLICY` with status `ENABLED`.
-- `full_targets` reuses `awsx.CheckSCPSlots`, with the stack's two freeze policy names, so a target already carrying a freeze is not counted as full.
-- The section is computed on the first run, at the daily run, and when a version changes the set of scope targets. The result is kept in the state, so the snapshot (and its digest) changes only when the result changes. This avoids Organizations calls on every 5-minute run.
-- The section is an addition, so `state_layout` stays 1, as the heartbeat spec allows for added fields.
-- The role gains `organizations:ListRoots` and `organizations:ListPoliciesForTarget`, both read-only.
-
-The guided setup reads `scps_enabled` to mark its SCP step verified, and `full_targets` to warn before a cap is set on a full target.
+The first-run report (D5) and SCP readiness in the heartbeat (D6) moved to `add-first-run-report`, which ships before this change.
 
 ### D7: `install-link --hosted`
 
 `--hosted` replaces `--bucket` and `--prefix`, and requires `--version`. It sets the template URL and the package parameters to the hosted bucket. The refusal of key-like values is extended to `jgi1,`. The jennah console builds the same URL itself, and the parameter names and stack name rule are the shared contract. A test pins the URL `--hosted` produces for a fixed input, so the console can copy it.
 
-### D8: Ordering against changes in flight
+### D8: Ordering
 
-This change is implemented after `add-mantle-usage` and `add-regional-prices` land, and after `add-install-link` is archived, so that `guard-install` exists as a main spec. It takes the next free template revision at that time. The tasks start with that check.
+This change is implemented after `add-first-run-report` is released, when Jennah's guided setup is ready for its part two. It takes the next free template revision at that time. The tasks start with that check.
 
 ## Risks / Trade-offs
 
@@ -107,8 +81,7 @@ This change is implemented after `add-mantle-usage` and `add-regional-prices` la
   - Mitigations: files are byte-identical to signed assets and never replaced; the guard reports its code hash; the console can flag a hash that matches no release; the own-bucket path remains.
   - A compromise of the upload role could add a new version path, but couldn't change an existing one.
 - **Reversing a stated non-goal of add-install-link.** This is recorded in the proposal so the decision is visible at archive. The `verifiable-releases` requirement that the template names no bucket of ours is kept.
-- **Organizations rate limits.** The checks run a handful of times a day, plus one call per scope target. An organization with 100 targets makes about 100 `ListPoliciesForTarget` calls in those runs. That is well within limits, and spread across the run like `preflight`'s.
-- **Merge friction** with the two changes in flight, mitigated by D8.
+- **Drift while parked.** This plan was written on 2026-11-17 and refreshed on 2026-12-07; re-check its Context against the code when it's picked up (task 1.1).
 
 ## Open Questions
 
