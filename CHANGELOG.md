@@ -4,6 +4,17 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+## [v0.4.2] - 2026-12-07
+
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 11).
+
+### Changed
+- The "trail stalled" alert for an access error says in sentences what AWS refused (the action, the bucket or KMS key, the guard's role, and how many trail files), why when AWS gives a reason, and which policy or setting to check. It ends with one refused file's error on an `Error: ` line, instead of every file's full error inside its first sentence. The `trail_stalled` event's `cause` is the same short sentence, with new `error` (the first error) and `files` (the count) fields. The stall after 30 minutes with no new file is unchanged.
+
+### Security-relevant
+None.
+
 ## [v0.4.1] - 2026-12-06
 
 ### Upgrade
