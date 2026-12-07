@@ -179,6 +179,10 @@ type Bucket struct {
 	Lists, Listed int
 	// Deny makes every read fail with an access error.
 	Deny bool
+	// DenyGet, when set, is the error each Get returns for a key (listing
+	// still works), as a bucket policy that allows ListBucket but not
+	// GetObject does.
+	DenyGet func(key string) error
 }
 
 func NewBucket() *Bucket {
@@ -243,6 +247,9 @@ func (b *Bucket) Get(_ context.Context, key string) ([]byte, error) {
 	defer b.mu.Unlock()
 	if b.Deny {
 		return nil, errors.New("AccessDenied: fake")
+	}
+	if b.DenyGet != nil {
+		return nil, b.DenyGet(key)
 	}
 	b.Gets++
 	body, ok := b.Bodies[key]

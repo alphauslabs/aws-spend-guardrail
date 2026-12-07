@@ -102,6 +102,14 @@ Raw trail records and prompts never leave your AWS account.
 
 If no new trail file arrives for 30 minutes, or the guard can't read the trail (for example after a bucket or KMS key policy changes), it alerts that AI spend is not being watched, and alerts again when files resume. Totals are kept.
 
+When the guard can't read the trail because access is denied, the alert says what AWS refused, in sentences: the action (`s3:GetObject`, `s3:ListBucket`, or `kms:Decrypt`), the bucket or KMS key, the guard's role, how many trail files were refused, and why, when AWS gives a reason. It then says what to check:
+
+- **No bucket or key policy statement allows it:** the bucket policy and the bucket's Object Ownership (step 2 of [enabling it](#enabling-it)), or the key policy (step 3).
+- **A policy explicitly denies it:** a service control policy, the bucket or key policy, or a VPC endpoint policy.
+- **The guard's role isn't allowed it:** the stack's `TrailBucket` and `TrailKmsKeyArn` don't name this bucket or key.
+
+The alert ends with one refused file's error, on a line starting with `Error: `, for the request id. The `trail_stalled` event records the same cause, that error, and the count of refused files.
+
 ## Blocking what the guard can't count
 
 The guard can't count Bedrock agents and flows, knowledge-base retrieval, bidirectional streams (Nova Sonic), or async invokes: CloudTrail records them without token counts, and they publish no usage it can read. If an account doesn't need them, block them with `blocked` in `ai.defaults` or an AI scope (see [config](config.md#ai)), so a leaked credential or runaway job can't spend through them:

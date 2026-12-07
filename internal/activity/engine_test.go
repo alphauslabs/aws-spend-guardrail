@@ -2,6 +2,8 @@ package activity_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +35,9 @@ type world struct {
 	store    *activitytest.Store
 	policies *activitytest.Policies
 	events   []string
+	details  []map[string]any
 	alerts   []string
+	bodies   []string
 	e        *activity.Engine
 	caps     map[string]activity.Caps
 	lifts    map[string]bool
@@ -52,14 +56,16 @@ func newWorld(t *testing.T) *world {
 func (w *world) restart() {
 	w.e = &activity.Engine{
 		Reader: &activity.Reader{Bucket: w.bucket, Store: w.store, Base: base}, Store: w.store, Policies: w.policies,
-		Emit: func(_ context.Context, kind, id, _ string, _ map[string]any) {
+		Emit: func(_ context.Context, kind, id, _ string, detail map[string]any) {
 			w.events = append(w.events, kind+" "+id)
+			w.details = append(w.details, detail)
 		},
 		Alert: func(_ context.Context, s, body string) {
 			if err := alerttext.Check(body); err != nil {
 				w.t.Errorf("alert %q: %v\n%s", s, err, body)
 			}
 			w.alerts = append(w.alerts, s)
+			w.bodies = append(w.bodies, body)
 		},
 		Now: func() time.Time { return w.now },
 	}
@@ -423,5 +429,58 @@ func TestUnpricedModelReportedAfterAFailedTick(t *testing.T) {
 	}
 	if n := w.count("unpriced_model unpriced_model:ai:new.glm"); n != 1 {
 		t.Fatalf("%d events after recovery: %v", n, w.events)
+	}
+}
+
+// An access error's alert says what was refused and what to check, in
+// sentences, with one file's error on its last line; the event records the
+// short cause, that error, and the count (fix-trail-access-alert).
+func TestAccessErrorAlertWording(t *testing.T) {
+	denied := func(action, resource string) func(string) error {
+		return func(key string) error {
+			return fmt.Errorf("operation error S3: GetObject, https response error StatusCode: 403, RequestID: R-%s, api error AccessDenied: User: arn:aws:sts::111122223333:assumed-role/guard-role/s is not authorized to perform: %s on resource: \"%s\" because no resource-based policy allows the %s action", key, action, resource, action)
+		}
+	}
+	for _, c := range []struct {
+		name  string
+		deny  func(string) error
+		says  []string
+		files int
+	}{
+		{"bucket", denied("s3:GetObject", "arn:aws:s3:::trail-bucket/AWSLogs/x"), []string{"S3 refused s3:GetObject on 2 trail files in bucket trail-bucket to the guard's role guard-role, because no bucket policy statement allows it.", "Check the bucket policy"}, 2},
+		{"key", denied("kms:Decrypt", "arn:aws:kms:us-east-1:444455556666:key/k-1"), []string{"KMS refused kms:Decrypt on 2 trail files with KMS key arn:aws:kms:us-east-1:444455556666:key/k-1", "Check the key policy"}, 2},
+		{"another form", func(string) error { return errors.New("api error AccessDenied: Access Denied") }, []string{"Access to the trail's files was denied."}, 2},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			w := newWorld(t)
+			first := w.call(acct1, "us-east-1", "m", w.now.Add(-2*time.Minute), 1)
+			second := w.call(acct1, "us-east-1", "m", w.now.Add(-time.Minute), 1)
+			w.bucket.DenyGet = c.deny
+			_ = w.e.Tick(context.Background(), w.runs())
+			if len(w.bodies) != 1 || w.alerts[0] != "guardrail: trail stalled" {
+				t.Fatalf("alerts %v", w.alerts)
+			}
+			body := w.bodies[0]
+			if !strings.HasPrefix(body, "The guard can't read the organization trail, so AI spend is not being watched until it can; caps and totals are kept. ") {
+				t.Errorf("body:\n%s", body)
+			}
+			for _, s := range c.says {
+				if !strings.Contains(body, s) {
+					t.Errorf("body lacks %q:\n%s", s, body)
+				}
+			}
+			if strings.Count(body, "Error: ") != 1 || !strings.Contains(body, "Error: read "+first) || strings.Contains(body, second) {
+				t.Errorf("want one error line, for the first file only:\n%s", body)
+			}
+			var d map[string]any
+			for i, e := range w.events {
+				if strings.HasPrefix(e, "trail_stalled ") {
+					d = w.details[i]
+				}
+			}
+			if d == nil || d["files"] != c.files || !strings.HasPrefix(d["error"].(string), "read "+first) || !strings.Contains(body, d["cause"].(string)) {
+				t.Errorf("event detail %v", d)
+			}
+		})
 	}
 }

@@ -500,11 +500,16 @@ func (e *Engine) trackStall(ctx context.Context, now time.Time, readErr error) {
 		e.Alert(ctx, "guardrail: trail resumed", "New CloudTrail files are arriving again; the fast packs are watching spend.")
 	case !st.Stalled && (now.Sub(st.LastFile) >= StallAfter || isAccessError(readErr)):
 		st.Stalled = true
-		cause := fmt.Sprintf("no new file since %s", st.LastFile.Format(time.RFC3339))
-		if isAccessError(readErr) {
-			cause = "the guard can't read the trail: " + readErr.Error()
+		id := KindTrailStall + ":" + now.Format("20060102T1504")
+		if d, ok := accessDenial(readErr); ok {
+			// Access denied: say what was refused and what to check, with one
+			// raw error on the last line (fix-trail-access-alert).
+			e.Emit(ctx, KindTrailStall, id, "", map[string]any{"cause": d.cause(), "error": d.firstErr().Error(), "files": d.Files, "last_file": st.LastFile.Format(time.RFC3339)})
+			e.Alert(ctx, "guardrail: trail stalled", alerttext.WithError("The guard can't read the organization trail, so AI spend is not being watched until it can; caps and totals are kept. "+d.cause()+" "+d.check(), d.firstErr()))
+			break
 		}
-		e.Emit(ctx, KindTrailStall, KindTrailStall+":"+now.Format("20060102T1504"), "", map[string]any{"cause": cause, "last_file": st.LastFile.Format(time.RFC3339)})
+		cause := fmt.Sprintf("no new file since %s", st.LastFile.Format(time.RFC3339))
+		e.Emit(ctx, KindTrailStall, id, "", map[string]any{"cause": cause, "last_file": st.LastFile.Format(time.RFC3339)})
 		e.Alert(ctx, "guardrail: trail stalled", "The organization trail is not being read ("+cause+"). AI spend is not being watched until it resumes; caps and totals are kept.")
 	}
 	_ = e.Store.PutMeta(ctx, "stall", st)
@@ -537,14 +542,6 @@ func (e *Engine) trackCounting(ctx context.Context, now time.Time, usageErr erro
 
 // isAccessError reports whether a read failed for lack of permission, as when
 // a bucket or key policy changes.
-func isAccessError(err error) bool {
-	if err == nil {
-		return false
-	}
-	s := err.Error()
-	return strings.Contains(s, "AccessDenied") || strings.Contains(s, "KMS") && strings.Contains(s, "denied")
-}
-
 func sortedKeys(m map[string]bool) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {
