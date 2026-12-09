@@ -92,6 +92,8 @@ func writeFixtureState(t *testing.T, db *fakeDDB) {
 	must(st.MarkReported(ctx, schema.KindMantleUnlinked, "444455556666@us-east-1", at))
 	// Since add-ai-blocked: what the guard last wrote to the block policy.
 	must(st.SetMeta(ctx, "ai.blocked", map[string]any{"hash": "fixture", "attached": true, "sets": map[string][]string{"444455556666": {"agents"}}}))
+	// Since v0.4.3: remembered Bedrock application inference profile mappings.
+	must(act.PutMeta(ctx, "app_profiles", map[string]any{"444455556666|ap-northeast-1|a1b2c3d4e5f6": map[string]any{"m": "arn:aws:bedrock:ap-northeast-1::foundation-model/anthropic.claude-opus-5-5", "a": at.Unix()}}))
 }
 
 func dumpFixture(db *fakeDDB) []fixtureItem {

@@ -4,6 +4,17 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+## [v0.4.3] - 2026-12-09
+
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 11).
+
+### Fixed
+- Calls through Bedrock application inference profiles no longer trigger false `unpriced_model` alerts or overestimate prompt-cache spend when `AWS/Bedrock` CloudWatch metrics report only the 12-character profile id. The guard now learns each profile's underlying foundation model from CloudTrail `resources` and `CreateInferenceProfile` events, persists the mapping per account and region, and resolves runtime calls, prompt-cache metrics, and ultrafast checks automatically. Explicit `ai.prices` entries for a profile ARN still take precedence and now also match the bare 12-character profile id emitted by `AWS/Bedrock` metrics for that account and region.
+
+### Security-relevant
+None.
+
 ## [v0.4.2] - 2026-12-07
 
 ### Upgrade
