@@ -63,3 +63,29 @@ func TestUltrafastUnseenReportedOnce(t *testing.T) {
 		t.Fatalf("the next day: %v", eventsOf(h, schema.KindUltrafastUnseen))
 	}
 }
+
+func TestUltrafastUnseenResolvesAppProfile(t *testing.T) {
+	h := coverageHarness(t)
+	withFast(t, h)
+	h.g.Fast.MetricRegions = []string{"ap-northeast-1"}
+	h.g.Fast.Ultrafast = func(_ context.Context, region string, _ time.Time) ([]activity.UltrafastTokens, error) {
+		return []activity.UltrafastTokens{{Account: "777788889999", Model: "a1b2c3d4e5f6", In: 100, Out: 50}}, nil
+	}
+	h.publish(`{"payer_account_id":"` + payer + `","scopes":[{"account_id":"777788889999","ceiling_usd":100,"mode":"enforce"}],"ai":{"defaults":{"mode":"dry-run"}}}`)
+	h.pull()
+	yesterday := h.now.UTC().Add(-24 * time.Hour)
+	if err := h.g.Fast.Engine.Store.PutMeta(context.Background(), "ultrafast_seen", activity.UltrafastSeen{
+		yesterday.Format("2006-01-02"): {"777788889999|arn:aws:bedrock:ap-northeast-1::foundation-model/openai.gpt-6-astra": true},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.g.Fast.Engine.Store.PutMeta(context.Background(), "app_profiles", map[string]map[string]any{
+		"777788889999|ap-northeast-1|a1b2c3d4e5f6": {"m": "arn:aws:bedrock:ap-northeast-1::foundation-model/openai.gpt-6-astra", "a": h.now.Unix()},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	daily(h)
+	if got := eventsOf(h, schema.KindUltrafastUnseen); len(got) != 0 {
+		t.Fatalf("resolved app profile should match ultrafast_seen: %v", got)
+	}
+}

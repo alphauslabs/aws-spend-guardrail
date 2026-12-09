@@ -488,3 +488,110 @@ func TestCacheUsage(t *testing.T) {
 		t.Fatalf("unpriced under count: %+v %+v", u, h)
 	}
 }
+
+// Application inference profiles resolve to their underlying foundation model
+// via ResourceModelARN for runtime calls, service tiers, allowlists, and
+// AWS/Bedrock prompt-cache metrics; an explicit ai.prices entry for the
+// profile ARN still wins and also matches the bare 12-character profile id
+// emitted by AWS/Bedrock metrics.
+func TestApplicationInferenceProfileResolutionAndFallback(t *testing.T) {
+	tb := &Table{
+		Regions: map[string]map[string]config.ModelPrice{
+			"ap-northeast-1": {
+				"anthropic.claude-opus-5-5": {InputPer1K: 0.0044, OutputPer1K: 0.022, CacheReadPer1K: 0.00022, CacheWritePer1K: 0.0055},
+			},
+		},
+		RegionTiers: map[string]map[string]map[string]config.ModelPrice{
+			"ap-northeast-1": {
+				"anthropic.claude-opus-5-5": {
+					"priority": {InputPer1K: 0.0077, OutputPer1K: 0.0385, CacheReadPer1K: 0.000385, CacheWritePer1K: 0.009625},
+				},
+			},
+		},
+	}
+	const (
+		region     = "ap-northeast-1"
+		profileID  = "a1b2c3d4e5f6"
+		profileARN = "arn:aws:bedrock:ap-northeast-1:777788889999:application-inference-profile/a1b2c3d4e5f6"
+		fmARN      = "arn:aws:bedrock:ap-northeast-1::foundation-model/anthropic.claude-opus-5-5"
+	)
+
+	// 1. Automatic resolution from ResourceModelARN with no ai.prices entry:
+	// runtime call, priority tier, and prompt-cache metric all price as Opus 5.5.
+	p := New(tb, &config.ResolvedAI{UnknownModels: config.UnknownCount})
+	r := call("Converse", profileARN, 1000, 1000)
+	r.Account, r.Region, r.ResourceModelARN = "777788889999", region, fmARN
+	u, h := p.Evaluate(r)
+	if h != nil || u == nil || u.Unpriced || u.Model != "anthropic.claude-opus-5-5" || math.Abs(u.USD-(0.0044+0.022)) > 1e-12 {
+		t.Fatalf("resolved trail call: usage %+v hit %+v", u, h)
+	}
+	rPri := r
+	rPri.ServiceTier = "priority"
+	u, h = p.Evaluate(rPri)
+	if h != nil || u == nil || u.Unpriced || u.UnpricedTier != "" || math.Abs(u.USD-(0.0077+0.0385)) > 1e-12 {
+		t.Fatalf("resolved priority call: usage %+v hit %+v", u, h)
+	}
+	cm := cacheRec(profileID, region, 10000, 1000)
+	cm.Account, cm.ResourceModelARN = "777788889999", fmARN
+	u, h = p.Evaluate(cm)
+	// Cache metrics use TierUnknown (model's highest tier: priority here).
+	wantCache := 10.0*0.000385 + 1.0*0.009625
+	if h != nil || u == nil || u.Unpriced || u.Model != "anthropic.claude-opus-5-5" || math.Abs(u.USD-wantCache) > 1e-12 {
+		t.Fatalf("resolved cache metric: usage %+v hit %+v, want %v", u, h, wantCache)
+	}
+
+	// 2. Allowlist works whether config allowlists the foundation model or the
+	// profile ARN, and denies a profile backed by an unlisted model.
+	if u, h := New(tb, &config.ResolvedAI{Models: []string{"anthropic.claude-opus-5-5"}}).Evaluate(r); h != nil || u == nil {
+		t.Fatalf("allowlist by foundation model failed: usage %+v hit %+v", u, h)
+	}
+	if u, h := New(tb, &config.ResolvedAI{Models: []string{profileARN}}).Evaluate(r); h != nil || u == nil {
+		t.Fatalf("allowlist by profile ARN failed: usage %+v hit %+v", u, h)
+	}
+	if _, h := New(tb, &config.ResolvedAI{Models: []string{"amazon.nova-micro-v1:0"}}).Evaluate(r); h == nil || h.Rule != "model_not_allowed" {
+		t.Fatalf("unlisted model behind profile must trip: hit %+v", h)
+	}
+
+	// 3. Fallback to ai.prices profile ARN: a bare profile id in cache metrics
+	// with no ResourceModelARN matches the ARN entry for the same account and
+	// region, never another account or region, and Priced(profileID) is true.
+	overridePrice := config.ModelPrice{InputPer1K: 0.005, OutputPer1K: 0.025, CacheReadPer1K: 0.00022, CacheWritePer1K: 0.0055}
+	pOver := New(tb, &config.ResolvedAI{
+		UnknownModels: config.UnknownCount,
+		Prices:        map[string]config.ModelPrice{profileARN: overridePrice},
+	})
+	cmNoRes := cacheRec(profileID, region, 10000, 1000)
+	cmNoRes.Account = "777788889999"
+	u, h = pOver.Evaluate(cmNoRes)
+	wantOverCache := 10.0*0.00022 + 1.0*0.0055
+	if h != nil || u == nil || u.Unpriced || u.Model != profileARN || math.Abs(u.USD-wantOverCache) > 1e-12 {
+		t.Fatalf("ARN fallback on cache metric: usage %+v hit %+v, want %v", u, h, wantOverCache)
+	}
+	if !pOver.Priced(profileID) {
+		t.Fatalf("Priced(%q) = false, want true when profile ARN is in ai.prices", profileID)
+	}
+	// Different account with same bare profile id must NOT match the override.
+	cmOtherAcct := cmNoRes
+	cmOtherAcct.Account = "111122223333"
+	u, _ = pOver.Evaluate(cmOtherAcct)
+	if u == nil || !u.Unpriced {
+		t.Fatalf("different account must not match profile ARN override: %+v", u)
+	}
+	// Explicit profile ARN override also wins over ResourceModelARN on trail calls.
+	u, h = pOver.Evaluate(r)
+	if h != nil || u == nil || u.Unpriced || math.Abs(u.USD-(0.005+0.025)) > 1e-12 {
+		t.Fatalf("explicit profile ARN override should win on trail call: %+v %+v", u, h)
+	}
+
+	// 4. Unresolved profile (no ResourceModelARN, no ai.prices) still follows
+	// unknown_models: cutoff trips on trail; count estimates at unknown price.
+	rNoRes := r
+	rNoRes.ResourceModelARN = ""
+	if _, h := New(tb, nil).Evaluate(rNoRes); h == nil || h.Rule != "unknown_model" {
+		t.Fatalf("unresolved profile under cutoff must trip: %+v", h)
+	}
+	u, h = p.Evaluate(rNoRes)
+	if h != nil || u == nil || !u.Unpriced {
+		t.Fatalf("unresolved profile under count must count as unpriced: %+v %+v", u, h)
+	}
+}

@@ -35,6 +35,7 @@ func (g *Guard) ultrafastUnseen(ctx context.Context, eff *config.Resolved, ex *E
 		acct, model, _ := strings.Cut(k, "|")
 		seen[acct+"|"+ai.ModelKey(model)] = true
 	}
+	profiles, _ := activity.AppProfiles(ctx, g.Fast.Engine.Store)
 	tokens := map[string][2]int64{}
 	var current []string
 	var errs []error
@@ -48,7 +49,11 @@ func (g *Guard) ultrafastUnseen(ctx context.Context, eff *config.Resolved, ex *E
 			if ex.Excluded(u.Account) {
 				continue
 			}
-			k := u.Account + "|" + ai.ModelKey(u.Model)
+			model := u.Model
+			if resolved, ok := profiles[u.Account+"|"+region+"|"+model]; ok {
+				model = resolved
+			}
+			k := u.Account + "|" + ai.ModelKey(model)
 			if seen[k] {
 				continue
 			}

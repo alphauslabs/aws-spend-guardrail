@@ -87,8 +87,10 @@ var (
 )
 
 // ModelKey reduces a model id, inference profile id, or ARN to the model id
-// the price table uses. An application inference profile ARN can't be
-// resolved from the trail and is returned whole.
+// the price table uses. An application inference profile ARN is returned whole
+// so config overrides and allowlists can name it directly; calls through one
+// are resolved to their underlying foundation model via record metadata when
+// available.
 func ModelKey(id string) string {
 	if strings.HasPrefix(id, "arn:") {
 		if strings.Contains(id, ":application-inference-profile/") {
@@ -501,7 +503,7 @@ func (p *Pack) Evaluate(r activity.Record) (*activity.Usage, *activity.Hit) {
 	if r.ErrorCode != "" {
 		return nil, nil // refused calls cost nothing
 	}
-	key := ModelKey(r.ModelID)
+	key, rawKey := p.resolveKey(r)
 	if r.EventCategory == activity.CategoryMetric {
 		if r.EventSource == activity.CacheSource {
 			return p.evaluateCache(r, key), nil
@@ -516,7 +518,7 @@ func (p *Pack) Evaluate(r activity.Record) (*activity.Usage, *activity.Hit) {
 		if p.cfg.Regions != nil && !contains(p.cfg.Regions, r.Region) {
 			return nil, hit("region_not_allowed", fmt.Sprintf("Bedrock call in %s by %s", r.Region, r.CallerARN))
 		}
-		if p.allowed != nil && !p.allowed[key] {
+		if !p.modelAllowed(r, key, rawKey) {
 			return nil, hit("model_not_allowed", fmt.Sprintf("model %s by %s", r.ModelID, r.CallerARN))
 		}
 		if _, ok := p.PriceIn(key, r.Region); !ok && !p.cfg.CountsUnknown() {
@@ -613,12 +615,98 @@ func (p *Pack) evaluateCache(r activity.Record, key string) *activity.Usage {
 		CacheRead: r.CacheReadTokens, CacheWrite: r.CacheWriteTokens, USD: usd, CacheUSD: usd, Unpriced: unpriced}
 }
 
+// resolveKey picks the model key used to price a record. For an application
+// inference profile (its ARN in CloudTrail, or its bare 12-character id in
+// AWS/Bedrock CloudWatch metrics):
+//  1. An explicit ai.prices entry for the profile (by ARN or bare id) wins.
+//  2. Otherwise, when the trail or remembered profile map provides the
+//     underlying foundation model (r.ResourceModelARN), that model's key is
+//     used so regional, tier, and cache prices apply automatically.
+//  3. Otherwise, the profile ARN or bare id is returned as is.
+func (p *Pack) resolveKey(r activity.Record) (key, rawKey string) {
+	rawKey = ModelKey(r.ModelID)
+	if _, isARN := activity.AppProfileID(r.ModelID); isARN {
+		if _, ok := p.override(rawKey); ok {
+			return rawKey, rawKey
+		}
+		if r.ResourceModelARN != "" {
+			return ModelKey(r.ResourceModelARN), rawKey
+		}
+		return rawKey, rawKey
+	}
+	if r.EventCategory == activity.CategoryMetric {
+		if _, ok := p.override(rawKey); ok {
+			return rawKey, rawKey
+		}
+		if arn, ok := p.appProfileOverrideARN(r.Account, r.Region, rawKey); ok {
+			return arn, rawKey
+		}
+		if r.ResourceModelARN != "" {
+			return ModelKey(r.ResourceModelARN), rawKey
+		}
+		return rawKey, rawKey
+	}
+	if r.ResourceModelARN != "" && len(rawKey) == 12 && activity.IsAppProfileID(rawKey) {
+		if _, ok := p.override(rawKey); ok {
+			return rawKey, rawKey
+		}
+		if arn, ok := p.appProfileOverrideARN(r.Account, r.Region, rawKey); ok {
+			return arn, rawKey
+		}
+		return ModelKey(r.ResourceModelARN), rawKey
+	}
+	return rawKey, rawKey
+}
+
+// appProfileOverrideARN returns the ai.prices key for an application inference
+// profile ARN matching (account, region, id), if config prices one.
+func (p *Pack) appProfileOverrideARN(account, region, id string) (string, bool) {
+	if account == "" || region == "" || id == "" || strings.HasPrefix(id, "arn:") {
+		return "", false
+	}
+	suffix := ":bedrock:" + region + ":" + account + ":application-inference-profile/" + id
+	for k := range p.cfg.Prices {
+		if strings.HasPrefix(k, "arn:") && strings.HasSuffix(k, suffix) {
+			return k, true
+		}
+	}
+	return "", false
+}
+
+// modelAllowed reports whether a runtime call satisfies ai.models. For a call
+// through an application inference profile, allowlisting either the profile
+// ARN or its underlying foundation model permits the call.
+func (p *Pack) modelAllowed(r activity.Record, key, rawKey string) bool {
+	if p.allowed == nil {
+		return true
+	}
+	if p.allowed[key] || p.allowed[rawKey] {
+		return true
+	}
+	if r.ResourceModelARN != "" {
+		return p.allowed[ModelKey(r.ResourceModelARN)]
+	}
+	return false
+}
+
 // Priced reports whether a model has a price, from config, the release, or
 // shared prices. The engine uses it to forget unpriced models once they are
-// priced (add-unknown-model-policy D5).
+// priced (add-unknown-model-policy D5). A bare application inference profile
+// id is also treated as priced when config prices its profile ARN.
 func (p *Pack) Priced(model string) bool {
-	_, ok := p.Price(ModelKey(model))
-	return ok
+	key := ModelKey(model)
+	if _, ok := p.Price(key); ok {
+		return true
+	}
+	if activity.IsAppProfileID(key) {
+		suffix := ":application-inference-profile/" + key
+		for k := range p.cfg.Prices {
+			if strings.HasPrefix(k, "arn:") && strings.HasSuffix(k, suffix) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // UnknownPrice is what a call to an unpriced model is counted at under

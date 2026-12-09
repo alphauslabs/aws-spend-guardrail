@@ -28,11 +28,19 @@ type Record struct {
 	CallerType    string
 	ErrorCode     string
 	// ModelID is requestParameters.modelId, or for a record without request
-	// parameters (a streaming completion) the first resource ARN.
-	ModelID      string
-	InputTokens  int64
-	OutputTokens int64
-	BearerToken  bool // additionalEventData.callWithBearerToken
+	// parameters (a streaming completion) the first resource ARN. For a
+	// successful CreateInferenceProfile event, it is the new profile's ARN.
+	ModelID string
+	// ResourceModelARN is the Bedrock foundation-model or system
+	// inference-profile ARN named in resources[], or modelSource.copyFrom on a
+	// CreateInferenceProfile event. For calls through an application inference
+	// profile, CloudTrail names the profile in ModelID and the underlying model
+	// in resources[]; the engine also populates this on metric records from
+	// remembered profiles.
+	ResourceModelARN string
+	InputTokens      int64
+	OutputTokens     int64
+	BearerToken      bool // additionalEventData.callWithBearerToken
 	// ServiceTier is the service tier the call asked for, lowercased, from
 	// requestParameters.serviceTier.type, additionalEventData.serviceTier, or
 	// a completion record's additionalEntries; "" for none, and "default"
@@ -89,7 +97,9 @@ type rawRecord struct {
 		ServiceTier struct {
 			Type string `json:"type"`
 		} `json:"serviceTier"`
+		ModelSource json.RawMessage `json:"modelSource"`
 	} `json:"requestParameters"`
+	ResponseElements    json.RawMessage `json:"responseElements"`
 	AdditionalEventData struct {
 		InputTokens         int64  `json:"inputTokens"`
 		OutputTokens        int64  `json:"outputTokens"`
@@ -167,12 +177,69 @@ func ParseFile(gz []byte) ([]Record, error) {
 		if e := r.ServiceEventDetails.AdditionalEventData.AdditionalEntries; e.InputTokens != 0 || e.OutputTokens != 0 {
 			rec.InputTokens, rec.OutputTokens = e.InputTokens, e.OutputTokens
 		}
+		if res := resourceModelARN(r.Resources); res != "" {
+			rec.ResourceModelARN = res
+		}
+		if rec.EventSource == "bedrock.amazonaws.com" && rec.EventName == "CreateInferenceProfile" && rec.ErrorCode == "" {
+			if profileARN, copyFrom := parseCreateInferenceProfile(r.RequestParameters.ModelSource, r.ResponseElements); profileARN != "" && copyFrom != "" {
+				rec.ModelID = profileARN
+				rec.ResourceModelARN = copyFrom
+			}
+		}
 		if rec.ModelID == "" && len(r.Resources) > 0 {
-			rec.ModelID = r.Resources[0].ARN
+			if rec.ResourceModelARN != "" {
+				rec.ModelID = rec.ResourceModelARN
+			} else {
+				rec.ModelID = r.Resources[0].ARN
+			}
 		}
 		out = append(out, rec)
 	}
 	return out, nil
+}
+
+// resourceModelARN returns the underlying Bedrock model or system inference
+// profile ARN from a record's resources list, preferring a foundation-model
+// ARN and ignoring application inference profiles.
+func resourceModelARN(resources []struct {
+	ARN string `json:"ARN"`
+}) string {
+	var profile string
+	for _, res := range resources {
+		if strings.Contains(res.ARN, ":foundation-model/") {
+			return res.ARN
+		}
+		if profile == "" && strings.Contains(res.ARN, ":inference-profile/") {
+			profile = res.ARN
+		}
+	}
+	return profile
+}
+
+// parseCreateInferenceProfile extracts the created application inference
+// profile ARN and its modelSource.copyFrom ARN from a CreateInferenceProfile
+// record. It ignores copyFrom values that are themselves application inference
+// profiles.
+func parseCreateInferenceProfile(modelSource, responseElements json.RawMessage) (profileARN, copyFrom string) {
+	if len(modelSource) == 0 || len(responseElements) == 0 {
+		return "", ""
+	}
+	var src struct {
+		CopyFrom string `json:"copyFrom"`
+	}
+	var resp struct {
+		InferenceProfileARN string `json:"inferenceProfileArn"`
+	}
+	if err := json.Unmarshal(modelSource, &src); err != nil {
+		return "", ""
+	}
+	if err := json.Unmarshal(responseElements, &resp); err != nil {
+		return "", ""
+	}
+	if !strings.Contains(resp.InferenceProfileARN, ":application-inference-profile/") || src.CopyFrom == "" || strings.Contains(src.CopyFrom, ":application-inference-profile/") {
+		return "", ""
+	}
+	return resp.InferenceProfileARN, src.CopyFrom
 }
 
 // tierName is the first service tier named, lowercased, with "default" read

@@ -160,7 +160,13 @@ func (e *Engine) noteUltrafast(ctx context.Context, now time.Time, records []Rec
 		if !keep[day] {
 			continue
 		}
-		k := r.Account + "|" + r.ModelID
+		model := r.ModelID
+		if r.ResourceModelARN != "" {
+			if _, ok := AppProfileID(r.ModelID); ok {
+				model = r.ResourceModelARN
+			}
+		}
+		k := r.Account + "|" + model
 		if seen[day] == nil {
 			seen[day] = map[string]bool{}
 		}

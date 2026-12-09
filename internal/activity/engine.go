@@ -196,6 +196,10 @@ func (e *Engine) Tick(ctx context.Context, runs []PackRun) error {
 	if tiersErr != nil {
 		errs = append(errs, tiersErr)
 	}
+	profiles, profilesErr := e.resolveProfiles(ctx, now, records)
+	if profilesErr != nil {
+		errs = append(errs, profilesErr)
+	}
 
 	var usageErr error
 	unpriced := map[string]map[string]Usage{} // per pack: the first counted call of each unpriced model
@@ -269,7 +273,7 @@ func (e *Engine) Tick(ctx context.Context, runs []PackRun) error {
 	// are counted twice, which can only cut off sooner, never later.
 	if usageErr == nil {
 		for _, run := range runs {
-			if err := e.reportUnpriced(ctx, run, unpriced[run.Name]); err != nil {
+			if err := e.reportUnpriced(ctx, run, unpriced[run.Name], profiles); err != nil {
 				errs = append(errs, err)
 			}
 			if err := e.reportUnpricedTiers(ctx, run, firsts[KindUnpricedTier+"."+run.Name]); err != nil {
@@ -281,6 +285,11 @@ func (e *Engine) Tick(ctx context.Context, runs []PackRun) error {
 		}
 		if tiersErr == nil {
 			if err := tiers.save(ctx); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if profilesErr == nil {
+			if err := profiles.save(ctx); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -572,7 +581,7 @@ type unpricedSeen struct {
 // reported again (add-unknown-model-policy D5). It runs only when the tick's
 // usage was stored, just before the reader commits, so a failed tick reports
 // again rather than never.
-func (e *Engine) reportUnpriced(ctx context.Context, run PackRun, counted map[string]Usage) error {
+func (e *Engine) reportUnpriced(ctx context.Context, run PackRun, counted map[string]Usage, profiles *appProfiles) error {
 	pricer, ok := run.Pack.(UnpricedPack)
 	if !ok {
 		return nil
@@ -583,8 +592,13 @@ func (e *Engine) reportUnpriced(ctx context.Context, run PackRun, counted map[st
 		return fmt.Errorf("read %s: %w", name, err)
 	}
 	changed := false
-	for m := range seen {
+	for m, info := range seen {
 		if pricer.Priced(m) {
+			delete(seen, m)
+			changed = true
+			continue
+		}
+		if resolved, ok := profiles.modelFor(info.Account, m); ok && pricer.Priced(resolved) {
 			delete(seen, m)
 			changed = true
 		}
