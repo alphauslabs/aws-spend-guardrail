@@ -353,3 +353,39 @@ func TestPublishTiersKeepManualPrices(t *testing.T) {
 		t.Fatalf("manual price %+v", got)
 	}
 }
+
+// Adding a brand-new AWS region after regional prices are already published
+// diffs the new region against an empty table so models not yet offered there
+// aren't reported as removed.
+func TestPublishNewRegionDoesNotReportRemovals(t *testing.T) {
+	ctx := context.Background()
+	_, c := pricesStore(t)
+	initial := map[string]map[string]config.ModelPrice{
+		"us-east-1": {
+			"a.m1": {InputPer1K: 1, OutputPer1K: 2},
+			"a.m2": {InputPer1K: 3, OutputPer1K: 4},
+			"a.m3": {InputPer1K: 5, OutputPer1K: 6},
+		},
+		"eu-west-2": {
+			"a.m1": {InputPer1K: 1.1, OutputPer1K: 2.2},
+			"a.m2": {InputPer1K: 3.3, OutputPer1K: 4.4},
+		},
+	}
+	if _, err := Publish(ctx, c, builtIn(initial, nil), nil, PublishOptions{Note: "regional"}); err != nil {
+		t.Fatal(err)
+	}
+	withNewRegion := map[string]map[string]config.ModelPrice{
+		"us-east-1": initial["us-east-1"],
+		"eu-west-2": initial["eu-west-2"],
+		"sa-west-1": {
+			"a.m1": {InputPer1K: 1.2, OutputPer1K: 2.4},
+		},
+	}
+	r, err := Publish(ctx, c, builtIn(withNewRegion, nil), nil, PublishOptions{})
+	if err != nil || !r.Written() || r.FirstRegional || r.Regions != 3 {
+		t.Fatalf("publish: %+v %v", r, err)
+	}
+	if len(r.Changes) != 1 || r.Changes[0].Model != "a.m1" || r.Changes[0].Kind != "added" || r.Changes[0].Region != "sa-west-1" || r.Changes[0].Regions != 1 {
+		t.Fatalf("expected only a.m1 added in sa-west-1, got %+v", r.Changes)
+	}
+}

@@ -197,8 +197,12 @@ func Publish(ctx context.Context, s Store, built *Built, unmatched []Unmatched, 
 	perRegion := map[string][]Change{}
 	for region, t := range chunks {
 		base := current[region]
-		if base == nil {
-			base = legacy // what guards charged in this region until now
+		if base == nil && r.FirstRegional {
+			// On the first regional publish, diff each new regional chunk against
+			// the us-east-1 legacy table guards used everywhere until now. Later
+			// publishes adding a brand-new AWS region diff against an empty table
+			// so models not yet offered there aren't reported as removed.
+			base = legacy
 		}
 		perRegion[region] = append(Diff(Of(base), Of(t)), Diff(OfTiers(current[region]), OfTiers(t))...)
 	}
