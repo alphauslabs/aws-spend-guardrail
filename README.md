@@ -15,10 +15,10 @@ Docs: [install](docs/install.md) (or [from the AWS console](docs/install-console
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/assets/architecture-light.svg">
-  <img alt="aws-spend-guardrail architecture: The guardrail CLI publishes config versions to Jennah. Every 5 minutes the guard Lambda in the payer (management) account reads the config and shared AI prices, and asks for approval in Jennah before loosening a limit. The guard creates one AWS budget per account or OU. At its threshold, AWS Budgets attaches the freeze SCP itself and notifies the guard. The optional AI guard reads the organization CloudTrail trail every minute and attaches the AI cutoff SCP to an account that passes a cap or breaks a rule. Events reach the Jennah inbox through an outbox, and alerts go out through SNS." src="docs/assets/architecture-light.svg">
+  <img alt="aws-spend-guardrail architecture: The guardrail CLI publishes config versions to Jennah. Every 5 minutes the guard Lambda in the payer (management) account reads the config and shared AI prices, and asks for approval in Jennah before loosening a limit. The guard creates one AWS budget per account or OU. At its threshold, AWS Budgets attaches the freeze SCP itself and notifies the guard. The guard attaches the freeze SCP when the budget has no spend yet, or when AWS resets the freeze. The optional AI guard reads the organization CloudTrail trail every minute and attaches the AI cutoff SCP to an account that passes a cap or breaks a rule. Events reach the Jennah inbox through an outbox, and alerts go out through SNS." src="docs/assets/architecture-light.svg">
 </picture>
 
-AWS Budgets attaches the freeze SCP on its own, without the guard or Jennah. In dry-run mode, neither SCP is attached.
+AWS Budgets normally attaches the freeze SCP on its own. The guard attaches it when the budget has no spend yet, or when AWS resets the freeze. In dry-run mode, neither SCP is attached.
 
 - **Freeze policies:** A freeze SCP blocks actions that create new cost. Style A denies specific cost-creating actions. Style B denies everything except reads and teardown actions (stop, terminate, and delete) of common services, and support, billing, and security tooling. Unlisted services are blocked entirely while frozen.
 - **Dry-run mode:** New scopes start in dry-run mode and log `would_freeze` events until switched to enforce.

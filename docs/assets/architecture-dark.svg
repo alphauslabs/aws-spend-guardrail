@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 892" width="1040" height="892" role="img" aria-labelledby="arch-title arch-desc">
   <title id="arch-title">aws-spend-guardrail architecture</title>
-  <desc id="arch-desc">The guardrail CLI publishes config versions to Jennah. Every 5 minutes the guard Lambda in the payer (management) account reads the config and shared AI prices, and asks for approval in Jennah before loosening a limit. The guard creates one AWS budget per account or OU. At its threshold, AWS Budgets attaches the freeze SCP itself and notifies the guard. The optional AI guard reads the organization CloudTrail trail every minute and attaches the AI cutoff SCP to an account that passes a cap or breaks a rule. Events reach the Jennah inbox through an outbox, and alerts go out through SNS.</desc>
+  <desc id="arch-desc">The guardrail CLI publishes config versions to Jennah. Every 5 minutes the guard Lambda in the payer (management) account reads the config and shared AI prices, and asks for approval in Jennah before loosening a limit. The guard creates one AWS budget per account or OU. At its threshold, AWS Budgets attaches the freeze SCP itself and notifies the guard. The guard attaches the freeze SCP when the budget has no spend yet, or when AWS resets the freeze. The optional AI guard reads the organization CloudTrail trail every minute and attaches the AI cutoff SCP to an account that passes a cap or breaks a rule. Events reach the Jennah inbox through an outbox, and alerts go out through SNS.</desc>
 
   <!-- The light and dark files differ only in this style block. -->
   <style>
@@ -70,7 +70,7 @@
   <rect x="776" y="404" width="200" height="76" rx="10" class="hero-card" />
   <text x="792" y="432" class="title">Outbox</text>
   <text x="792" y="455" class="muted">SQS queue and Lambda</text>
-  <rect x="64" y="548" width="328" height="68" rx="10" class="hero-card" />
+  <rect x="64" y="548" width="280" height="68" rx="10" class="hero-card" />
   <text x="80" y="576" class="title">AWS Budgets</text>
   <text x="80" y="599" class="muted">One budget per account or OU</text>
   <rect x="776" y="548" width="200" height="68" rx="10" class="hero-card" />
@@ -88,34 +88,36 @@
   <!-- Inside the stack -->
   <path d="M 664 430 H 771" class="flow" marker-end="url(#arrow)" />
   <rect x="681" y="418" width="66" height="24" rx="12" class="pill" /><text x="714" y="434" class="label mid">Events</text>
-  <path d="M 664 462 H 714 V 582 H 771" class="flow" marker-end="url(#arrow)" />
-  <path d="M 136 480 V 543" class="flow" marker-end="url(#arrow)" />
-  <rect x="74" y="500" width="124" height="24" rx="12" class="pill" /><text x="136" y="516" class="label mid">Creates budgets</text>
-  <path d="M 308 548 V 485" class="flow" marker-end="url(#arrow)" />
-  <rect x="237" y="500" width="142" height="24" rx="12" class="pill" /><text x="308" y="516" class="label mid">Threshold reached</text>
+  <path d="M 664 462 H 730 V 582 H 771" class="flow" marker-end="url(#arrow)" />
+  <path d="M 128 480 V 543" class="flow" marker-end="url(#arrow)" />
+  <rect x="66" y="500" width="124" height="24" rx="12" class="pill" /><text x="128" y="516" class="label mid">Creates budgets</text>
+  <path d="M 270 548 V 485" class="flow" marker-end="url(#arrow)" />
+  <rect x="199" y="500" width="142" height="24" rx="12" class="pill" /><text x="270" y="516" class="label mid">Threshold reached</text>
 
   <!-- Member accounts -->
-  <rect x="48" y="704" width="504" height="118" rx="12" class="store" />
-  <rect x="64" y="720" width="224" height="68" rx="10" class="card" />
+  <rect x="48" y="704" width="552" height="118" rx="12" class="store" />
+  <rect x="64" y="720" width="336" height="68" rx="10" class="card" />
   <text x="80" y="748" class="title">Freeze SCP</text>
   <text x="80" y="771" class="muted">On the account or OU</text>
-  <rect x="304" y="720" width="232" height="68" rx="10" class="card" />
-  <text x="320" y="748" class="title">AI cutoff SCP</text>
-  <text x="320" y="771" class="muted">On the account</text>
+  <rect x="416" y="720" width="168" height="68" rx="10" class="card" />
+  <text x="432" y="748" class="title">AI cutoff SCP</text>
+  <text x="432" y="771" class="muted">On the account</text>
   <text x="64" y="809" class="sub">Member accounts and OUs</text>
 
   <!-- Trail: its bucket may be in another account -->
-  <rect x="584" y="720" width="408" height="68" rx="10" class="card" />
-  <text x="600" y="748" class="title">Organization CloudTrail trail</text>
-  <text x="600" y="771" class="muted">Records Bedrock calls in every account; files land in S3</text>
+  <rect x="624" y="720" width="368" height="68" rx="10" class="card" />
+  <text x="640" y="748" class="title">Organization CloudTrail trail</text>
+  <text x="640" y="771" class="muted">Records Bedrock calls in every account, in S3</text>
 
   <!-- Enforcement -->
   <path d="M 172 616 V 715" class="gov" marker-end="url(#arrow-gov)" />
   <rect x="108" y="658" width="128" height="24" rx="12" class="gold-pill" /><text x="172" y="674" class="label mid gold-text">At the threshold</text>
-  <path d="M 420 480 V 715" class="gov optional" marker-end="url(#arrow-gov)" />
-  <rect x="328" y="658" width="184" height="24" rx="12" class="gold-pill" /><text x="420" y="674" class="label mid gold-text">Cap passed or rule broken</text>
-  <path d="M 636 720 V 485" class="flow optional" marker-end="url(#arrow)" />
-  <rect x="567" y="658" width="138" height="24" rx="12" class="pill" /><text x="636" y="674" class="label mid">Read every minute</text>
+  <path d="M 362 480 V 715" class="gov" marker-end="url(#arrow-gov)" />
+  <rect x="288" y="658" width="148" height="24" rx="12" class="gold-pill" /><text x="362" y="674" class="label mid gold-text">Budget not caught up</text>
+  <path d="M 538 480 V 715" class="gov optional" marker-end="url(#arrow-gov)" />
+  <rect x="446" y="658" width="184" height="24" rx="12" class="gold-pill" /><text x="538" y="674" class="label mid gold-text">Cap passed or rule broken</text>
+  <path d="M 646 720 V 485" class="flow optional" marker-end="url(#arrow)" />
+  <rect x="577" y="500" width="138" height="24" rx="12" class="pill" /><text x="646" y="516" class="label mid">Read every minute</text>
 
   <!-- Legend -->
   <path d="M 64 851 H 94" class="flow" marker-end="url(#arrow)" />
