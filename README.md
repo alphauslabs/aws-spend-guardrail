@@ -1,4 +1,4 @@
-[![Default](https://github.com/alphauslabs/aws-spend-guardrail/actions/workflows/ci.yml/badge.svg)](https://github.com/alphauslabs/aws-spend-guardrail/actions/workflows/ci.yml)
+[![default](https://github.com/alphauslabs/aws-spend-guardrail/actions/workflows/default.yml/badge.svg)](https://github.com/alphauslabs/aws-spend-guardrail/actions/workflows/default.yml)
 
 ## aws-spend-guardrail
 

@@ -44,7 +44,7 @@
 - [ ] 7.1 Add `make release-member` (zip, CLIs, template, sums) and `.github/workflows/release-member.yml` on `member-v*.*.*` with the light gates and `--latest=false` (D10); verify the workflow passes `tools/pincheck`, and `make release-member VERSION=member-v0.0.0` run twice gives identical `SHA256SUMS`.
 - [ ] 7.2 Teach `tools/changelogcheck` a changelog path and required sections, and add `member/CHANGELOG.md` with a `member-v0.1.0` entry; verify the check passes for it and fails for an entry without a Security-relevant section.
 - [ ] 7.3 Add a member section to `docs/verify.md` (signer identity of the member workflow, member asset names); verify the commands against a dry-run build.
-- [ ] 7.4 Lint `member/template.yaml` in `.github/workflows/ci.yml`; verify CI passes on a branch push.
+- [ ] 7.4 Lint `member/template.yaml` in `.github/workflows/default.yml`; verify CI passes on a branch push.
 
 ## 8. Integration
 

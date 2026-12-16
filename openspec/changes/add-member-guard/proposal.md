@@ -33,7 +33,7 @@ The payer-level attempt (`add-caller-caps`) is replaced by this change: per-call
 ## Impact
 
 - New: `member/` (function `main.go`, `template.yaml`, `CHANGELOG.md`), `cmd/guardrail-member`, `internal/member` (engine, IAM deny writer, config pull), `config/member.go` and its schema, `.github/workflows/release-member.yml`, `docs/member-guard.md`.
-- Shared and touched: `internal/activity/record.go` (`principalId`, parsing one EventBridge record), `internal/packs/ai` (caller helper), `internal/awsx` (per-caller totals and IAM writes), `internal/jennah` and `schema/` (member dataset ids and tables), `internal/releases` (list releases and keep `vX.Y.Z` only), `Makefile` (`release-member` target), `tools/changelogcheck` (a changelog path and tag prefix), `.github/workflows/ci.yml` (lint the member template).
+- Shared and touched: `internal/activity/record.go` (`principalId`, parsing one EventBridge record), `internal/packs/ai` (caller helper), `internal/awsx` (per-caller totals and IAM writes), `internal/jennah` and `schema/` (member dataset ids and tables), `internal/releases` (list releases and keep `vX.Y.Z` only), `Makefile` (`release-member` target), `tools/changelogcheck` (a changelog path and tag prefix), `.github/workflows/default.yml` (lint the member template).
 - Removed: `openspec/changes/add-caller-caps/`.
 - Jennah (follow-ups in the jennah repo): the console's guardrail pages show member guards and their caller cutoffs, and its latest-release check ignores `member-v*` tags.
 - AWS cost to the client: no second trail when the org already has a trail; EventBridge rules, one SQS queue, one Lambda function, and one DynamoDB table in the member account.
