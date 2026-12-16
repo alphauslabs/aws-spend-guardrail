@@ -4,6 +4,21 @@ Every release has an entry here. Each entry has an **Upgrade** section that list
 
 ## [Unreleased]
 
+## [v0.4.4] - 2026-12-16
+
+### Upgrade
+1. Update the stack's package, as in [upgrading](docs/upgrade.md). The template is unchanged (revision 11).
+
+### Fixed
+- A short gap in reaching Jennah, such as a Jennah deploy, no longer sends a "config not refreshed" alert and a recovery alert. When Jennah can't be reached, the guard now alerts only once that has lasted 10 minutes, and says since when. Any other failure, such as an expired key, is still alerted at once. The last valid config stays in force throughout, as before, and reminders still come 6 hours after the failure started.
+- When AWS adds a Bedrock region, the shared prices alert lists only the models added there. It listed every us-east-1 model not yet offered in the new region as removed.
+
+### Changed
+- Built with Go 1.27.5 and `golang.org/x/net` v0.64.0, which fix the known vulnerabilities GO-2026-7052, GO-2026-7051, GO-2026-7049, and GO-2026-7038.
+
+### Security-relevant
+None.
+
 ## [v0.4.3] - 2026-12-09
 
 ### Upgrade
