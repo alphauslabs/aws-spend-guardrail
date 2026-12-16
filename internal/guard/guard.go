@@ -68,9 +68,11 @@ type State struct {
 	// Pending is the loosening version awaiting approval, if any.
 	Pending *Pending `json:"pending,omitempty"`
 	// FailingSince is when config refresh from Jennah started failing; zero
-	// while it works. LastFailureAlert is when the last alert about it went
-	// out. Together they keep an outage to one alert, a reminder every few
-	// hours, and one recovery alert.
+	// while it works. LastFailureAlert is what the next reminder counts from:
+	// the last reminder, or FailingSince after the first alert; zero until
+	// the failure has lasted RefreshAlertHold and been alerted. Together they
+	// keep an outage to one alert, a reminder every few hours, and one
+	// recovery alert, and a short gap to none.
 	FailingSince     time.Time `json:"failing_since,omitempty"`
 	LastFailureAlert time.Time `json:"last_failure_alert,omitempty"`
 	// OwnSubscriptions are the alert topic subscriptions the guard asked

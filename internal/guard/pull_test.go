@@ -3,6 +3,8 @@ package guard
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -10,6 +12,8 @@ import (
 
 	"github.com/alphauslabs/aws-spend-guardrail/schema"
 	approvalv1 "github.com/alphauslabs/jennah-sdk-go/jennah/approval/v1"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -91,6 +95,8 @@ func TestJennahUnreachableKeepsReconcilingLastConfig(t *testing.T) {
 	if _, ok := h.budgets.all[bX]; !ok {
 		t.Fatal("the guard should restore budgets from the last valid config while Jennah is down")
 	}
+	h.now = h.now.Add(RefreshAlertHold)
+	h.pull()
 	if !h.alerts.has("cannot read config from Jennah") {
 		t.Fatalf("no alert: %v", h.alerts.list)
 	}
@@ -267,6 +273,72 @@ func TestTwoHourOutageSendsTwoAlerts(t *testing.T) {
 	}
 	if n := countAlerts(h, "recovered"); n != 1 || !strings.Contains(strings.Join(h.alerts.list, "\n"), "after failing for 2 hours (since ") {
 		t.Fatalf("want 1 recovery alert naming the duration in words: %v", h.alerts.list)
+	}
+}
+
+// A failure shorter than RefreshAlertHold, such as a Jennah deploy, sends
+// neither an alert nor a recovery, and doesn't count toward a later one.
+func TestShortRefreshFailureSendsNothing(t *testing.T) {
+	h := newHarness(t)
+	h.publish(doc("50000", "50000"))
+	h.pull()
+	for range 2 {
+		h.jennah.FailReads = true
+		pullEvery5Minutes(h, 10*time.Minute) // fails at 0 and 5 minutes
+		h.jennah.FailReads = false
+		pullEvery5Minutes(h, 5*time.Minute)
+	}
+	if n := countAlerts(h, "refresh"); n != 0 {
+		t.Fatalf("want no alerts for short failures, got %d: %v", n, h.alerts.list)
+	}
+	if st := h.st(); !st.FailingSince.IsZero() || !st.LastFailureAlert.IsZero() {
+		t.Fatalf("outage state not cleared: %v %v", st.FailingSince, st.LastFailureAlert)
+	}
+}
+
+// The alert goes out on the run 10 minutes in, even when runs drift a little
+// early, and survives a restart during the hold.
+func TestRefreshAlertWaitsForTheHold(t *testing.T) {
+	h := newHarness(t)
+	h.publish(doc("50000", "50000"))
+	h.pull()
+	h.jennah.FailReads = true
+	step := 5*time.Minute - 450*time.Millisecond
+	_ = h.g.Pull(context.Background())
+	h.now = h.now.Add(step)
+	_ = h.g.Pull(context.Background())
+	if n := countAlerts(h, "config not refreshed"); n != 0 {
+		t.Fatalf("alerted within the hold: %v", h.alerts.list)
+	}
+	h.g = h.newGuard() // a fresh process, same state store
+	h.now = h.now.Add(step)
+	_ = h.g.Pull(context.Background())
+	if n := countAlerts(h, "config not refreshed"); n != 1 || !strings.Contains(strings.Join(h.alerts.list, "\n"), "(10 minutes)") {
+		t.Fatalf("want 1 alert at 10 minutes naming the duration: %v", h.alerts.list)
+	}
+}
+
+// Only an unreachable Jennah is held: any other failure won't pass by itself.
+func TestOtherRefreshFailuresAlertAtOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+		want int
+	}{
+		{"unavailable", status.Error(codes.Unavailable, "connection failure"), 0},
+		{"timed out", context.DeadlineExceeded, 0},
+		{"expired key", status.Error(codes.Unauthenticated, "key expired"), 1},
+		{"no access", status.Error(codes.PermissionDenied, "no reach"), 1},
+		{"bad approval count", errors.New("Jennah needs 1"), 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			st := &State{}
+			h.g.trackRefresh(context.Background(), st, fmt.Errorf("cannot read config from Jennah: %w", tc.err))
+			if n := countAlerts(h, "config not refreshed"); n != tc.want {
+				t.Fatalf("want %d alerts on the first failure, got %d: %v", tc.want, n, h.alerts.list)
+			}
+		})
 	}
 }
 

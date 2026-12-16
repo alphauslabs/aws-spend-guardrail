@@ -45,12 +45,19 @@ func (g *Guard) Pull(ctx context.Context) error {
 // again.
 const OutageReminder = 6 * time.Hour
 
-// trackRefresh alerts when config refresh starts failing, reminds at most
-// every OutageReminder while it keeps failing, and alerts once on recovery.
+// RefreshAlertHold is how long Jennah must stay unreachable before the guard
+// alerts, so a short gap, such as a Jennah deploy, sends nothing. Any other
+// failure, such as an expired key, is alerted at once.
+const RefreshAlertHold = 10 * time.Minute
+
+// trackRefresh alerts when config refresh fails, once it has failed for
+// RefreshAlertHold if Jennah is only unreachable, reminds at most every
+// OutageReminder while it keeps failing, and alerts once on recovery. A
+// failure that ends within the hold sends nothing.
 func (g *Guard) trackRefresh(ctx context.Context, st *State, err error) {
 	now := g.now()
 	if err == nil {
-		if !st.FailingSince.IsZero() {
+		if !st.LastFailureAlert.IsZero() {
 			g.alert(ctx, "guardrail: config refresh recovered", fmt.Sprintf(
 				"The guard reads its config from Jennah again, after failing for %s (since %s).",
 				durationWords(now.Sub(st.FailingSince).Round(time.Minute)), utcText(st.FailingSince)))
@@ -58,16 +65,30 @@ func (g *Guard) trackRefresh(ctx context.Context, st *State, err error) {
 		st.FailingSince, st.LastFailureAlert = time.Time{}, time.Time{}
 		return
 	}
+	if st.FailingSince.IsZero() {
+		st.FailingSince = now
+	}
+	// Rounded, since scheduled runs drift by up to a few seconds and the run
+	// at 10 minutes can come just short of it.
+	failing := now.Sub(st.FailingSince).Round(time.Minute)
 	switch {
-	case st.FailingSince.IsZero():
-		st.FailingSince, st.LastFailureAlert = now, now
-		g.alert(ctx, "guardrail: config not refreshed", withError(
-			"The guard can't apply its config from Jennah, so the last valid config stays in force. You'll get a reminder every 6 hours while this lasts, and an alert when it recovers.", err))
+	case st.LastFailureAlert.IsZero():
+		if failing < RefreshAlertHold && jennah.IsUnreachable(err) {
+			return
+		}
+		// Reminders count from the start of the failure, not from this alert.
+		st.LastFailureAlert = st.FailingSince
+		what := "The guard can't apply its config from Jennah, so the last valid config stays in force."
+		if failing > 0 {
+			what = fmt.Sprintf("The guard can't apply its config from Jennah, and has been failing since %s (%s). The last valid config stays in force.",
+				utcText(st.FailingSince), durationWords(failing))
+		}
+		g.alert(ctx, "guardrail: config not refreshed", withError(what+" You'll get a reminder every 6 hours while this lasts, and an alert when it recovers.", err))
 	case now.Sub(st.LastFailureAlert) >= OutageReminder:
 		st.LastFailureAlert = now
 		g.alert(ctx, "guardrail: config still not refreshed", withError(fmt.Sprintf(
 			"The guard still can't apply its config from Jennah, and has been failing since %s (%s). The last valid config stays in force.",
-			utcText(st.FailingSince), durationWords(now.Sub(st.FailingSince).Round(time.Minute))), err))
+			utcText(st.FailingSince), durationWords(failing)), err))
 	}
 }
 

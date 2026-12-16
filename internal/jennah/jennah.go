@@ -228,6 +228,13 @@ func (c *Client) HasEvent(ctx context.Context, datasetID, id string) (bool, erro
 // retrying the same request won't change.
 func IsInvalid(err error) bool { return sdk.Code(err) == codes.InvalidArgument }
 
+// IsUnreachable reports whether Jennah couldn't be reached or didn't answer in
+// time, which usually passes by itself, as when Jennah is being deployed.
+func IsUnreachable(err error) bool {
+	c := sdk.Code(err)
+	return c == codes.Unavailable || c == codes.DeadlineExceeded || errors.Is(err, context.DeadlineExceeded)
+}
+
 // LatestEvent returns the newest event of a kind, or nil when none exists.
 func (c *Client) LatestEvent(ctx context.Context, datasetID, kind string) (*Event, error) {
 	resp, err := c.c.Dataset(datasetID).Data.Query(ctx, &datastorev1.QueryDataRequest{
