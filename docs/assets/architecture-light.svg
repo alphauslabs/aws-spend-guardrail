@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 892" width="1040" height="892" role="img" aria-labelledby="arch-title arch-desc">
+  <title id="arch-title">aws-spend-guardrail architecture</title>
+  <desc id="arch-desc">The guardrail CLI publishes config versions to Jennah. Every 5 minutes the guard Lambda in the payer (management) account reads the config and shared AI prices, and asks for approval in Jennah before loosening a limit. The guard creates one AWS budget per account or OU. At its threshold, AWS Budgets attaches the freeze SCP itself and notifies the guard. The optional AI guard reads the organization CloudTrail trail every minute and attaches the AI cutoff SCP to an account that passes a cap or breaks a rule. Events reach the Jennah inbox through an outbox, and alerts go out through SNS.</desc>
+
+  <!-- The light and dark files differ only in this style block. -->
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif; font-size: 12.5px; fill: #465063; }
+    .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace; }
+    .mid { text-anchor: middle; }
+    .title { font-size: 15px; font-weight: 700; fill: #14161f; }
+    .sub { font-size: 13px; font-weight: 650; fill: #14161f; }
+    .muted { fill: #5e6778; }
+    .label { font-size: 12px; font-weight: 600; }
+    .gold-text { fill: #7e6410; }
+    .frame { fill: #f9fafc; stroke: #e3e7f0; }
+    .card { fill: #ffffff; stroke: #d8dfeb; stroke-width: 1.25; }
+    .pill { fill: #ffffff; stroke: #d8dfeb; }
+    .gold-pill { fill: #f7f0dc; stroke: #dfca88; }
+    .hero { fill: #fffcf2; stroke: #b89128; stroke-width: 1.75; }
+    .hero-card { fill: #ffffff; stroke: #dfca88; }
+    .store { fill: #f1f4fa; stroke: #d8dfeb; stroke-width: 1.25; }
+    .flow { fill: none; stroke: #7c879c; stroke-width: 1.6; }
+    .optional { stroke-dasharray: 4 3; }
+    .gov { fill: none; stroke: #b89128; stroke-width: 1.8; }
+    .head { fill: #7c879c; }
+    .gov-head { fill: #b89128; }
+  </style>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="head" /></marker>
+    <marker id="arrow-gov" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse"><path d="M 1 1.5 L 8.5 5 L 1 8.5 z" class="gov-head" /></marker>
+  </defs>
+
+  <rect x="12" y="12" width="1016" height="868" rx="16" class="frame" />
+
+  <!-- Operators -->
+  <rect x="48" y="36" width="248" height="68" rx="10" class="card" />
+  <text x="64" y="64" class="title mono">guardrail CLI</text>
+  <text x="64" y="87" class="muted">Pull, edit, and publish config</text>
+  <rect x="512" y="36" width="248" height="68" rx="10" class="card" />
+  <text x="528" y="64" class="title">Approvers</text>
+  <text x="528" y="87" class="muted">Set in the CloudFormation stack</text>
+  <path d="M 172 104 V 163" class="flow" marker-end="url(#arrow)" />
+  <rect x="106" y="122" width="132" height="24" rx="12" class="pill" /><text x="172" y="138" class="label mid">Config versions</text>
+  <path d="M 636 104 V 163" class="flow" marker-end="url(#arrow)" />
+  <rect x="569" y="122" width="134" height="24" rx="12" class="pill" /><text x="636" y="138" class="label mid">Approve or reject</text>
+
+  <!-- Jennah -->
+  <rect x="48" y="168" width="944" height="128" rx="12" class="store" />
+  <text x="64" y="195" class="title">Jennah enterprise</text>
+  <rect x="64" y="210" width="216" height="70" rx="10" class="card" />
+  <text x="80" y="238" class="sub">Config</text>
+  <text x="80" y="261" class="muted">Versioned documents</text>
+  <rect x="296" y="210" width="216" height="70" rx="10" class="card" />
+  <text x="312" y="238" class="sub">Prices</text>
+  <text x="312" y="261" class="muted">Shared AI prices</text>
+  <rect x="528" y="210" width="216" height="70" rx="10" class="card" />
+  <text x="544" y="238" class="sub">Approvals</text>
+  <text x="544" y="261" class="muted">For loosening a limit</text>
+  <rect x="760" y="210" width="216" height="70" rx="10" class="card" />
+  <text x="776" y="238" class="sub">Inbox</text>
+  <text x="776" y="261" class="muted">Freezes, cutoffs, changes</text>
+
+  <!-- Payer account: the guard stack -->
+  <rect x="48" y="360" width="944" height="276" rx="12" class="hero" />
+  <text x="64" y="387" class="title">Payer (management) account</text>
+  <text x="370" y="387" class="muted">One guard stack per AWS organization</text>
+  <rect x="64" y="404" width="600" height="76" rx="10" class="hero-card" />
+  <text x="80" y="432" class="title">Guard Lambda</text>
+  <text x="80" y="455" class="muted">Applies config, keeps budgets in sync, and runs the optional AI guard</text>
+  <rect x="776" y="404" width="200" height="76" rx="10" class="hero-card" />
+  <text x="792" y="432" class="title">Outbox</text>
+  <text x="792" y="455" class="muted">SQS queue and Lambda</text>
+  <rect x="64" y="548" width="328" height="68" rx="10" class="hero-card" />
+  <text x="80" y="576" class="title">AWS Budgets</text>
+  <text x="80" y="599" class="muted">One budget per account or OU</text>
+  <rect x="776" y="548" width="200" height="68" rx="10" class="hero-card" />
+  <text x="792" y="576" class="title">SNS alerts</text>
+  <text x="792" y="599" class="muted">Local email alerts</text>
+
+  <!-- Between Jennah and the guard -->
+  <path d="M 350 296 V 399" class="flow" marker-end="url(#arrow)" />
+  <rect x="244" y="316" width="212" height="24" rx="12" class="pill" /><text x="350" y="332" class="label mid">Config &amp; prices, every 5 min</text>
+  <path d="M 636 301 V 399" class="flow" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+  <rect x="561" y="316" width="150" height="24" rx="12" class="pill" /><text x="636" y="332" class="label mid">Request, decision</text>
+  <path d="M 868 404 V 301" class="flow" marker-end="url(#arrow)" />
+  <rect x="835" y="316" width="66" height="24" rx="12" class="pill" /><text x="868" y="332" class="label mid">Events</text>
+
+  <!-- Inside the stack -->
+  <path d="M 664 430 H 771" class="flow" marker-end="url(#arrow)" />
+  <rect x="681" y="418" width="66" height="24" rx="12" class="pill" /><text x="714" y="434" class="label mid">Events</text>
+  <path d="M 664 462 H 714 V 582 H 771" class="flow" marker-end="url(#arrow)" />
+  <path d="M 136 480 V 543" class="flow" marker-end="url(#arrow)" />
+  <rect x="74" y="500" width="124" height="24" rx="12" class="pill" /><text x="136" y="516" class="label mid">Creates budgets</text>
+  <path d="M 308 548 V 485" class="flow" marker-end="url(#arrow)" />
+  <rect x="237" y="500" width="142" height="24" rx="12" class="pill" /><text x="308" y="516" class="label mid">Threshold reached</text>
+
+  <!-- Member accounts -->
+  <rect x="48" y="704" width="504" height="118" rx="12" class="store" />
+  <rect x="64" y="720" width="224" height="68" rx="10" class="card" />
+  <text x="80" y="748" class="title">Freeze SCP</text>
+  <text x="80" y="771" class="muted">On the account or OU</text>
+  <rect x="304" y="720" width="232" height="68" rx="10" class="card" />
+  <text x="320" y="748" class="title">AI cutoff SCP</text>
+  <text x="320" y="771" class="muted">On the account</text>
+  <text x="64" y="809" class="sub">Member accounts and OUs</text>
+
+  <!-- Trail: its bucket may be in another account -->
+  <rect x="584" y="720" width="408" height="68" rx="10" class="card" />
+  <text x="600" y="748" class="title">Organization CloudTrail trail</text>
+  <text x="600" y="771" class="muted">Records Bedrock calls in every account; files land in S3</text>
+
+  <!-- Enforcement -->
+  <path d="M 172 616 V 715" class="gov" marker-end="url(#arrow-gov)" />
+  <rect x="108" y="658" width="128" height="24" rx="12" class="gold-pill" /><text x="172" y="674" class="label mid gold-text">At the threshold</text>
+  <path d="M 420 480 V 715" class="gov optional" marker-end="url(#arrow-gov)" />
+  <rect x="328" y="658" width="184" height="24" rx="12" class="gold-pill" /><text x="420" y="674" class="label mid gold-text">Cap passed or rule broken</text>
+  <path d="M 636 720 V 485" class="flow optional" marker-end="url(#arrow)" />
+  <rect x="567" y="658" width="138" height="24" rx="12" class="pill" /><text x="636" y="674" class="label mid">Read every minute</text>
+
+  <!-- Legend -->
+  <path d="M 64 851 H 94" class="flow" marker-end="url(#arrow)" />
+  <text x="106" y="855">Config, events, and alerts</text>
+  <path d="M 330 851 H 360" class="gov" marker-end="url(#arrow-gov)" />
+  <text x="372" y="855">Blocks new spend</text>
+  <path d="M 540 851 H 570" class="flow optional" marker-end="url(#arrow)" />
+  <text x="582" y="855">Optional AI guard</text>
+</svg>
