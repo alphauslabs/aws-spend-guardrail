@@ -7,4 +7,4 @@
 
 ## 2. Release
 
-- [ ] 2.1 Run the release gates, release the patch, update the payer orgs' stacks, then archive the change.
+- [x] 2.1 Run the release gates, release the patch, update the payer orgs' stacks, then archive the change.
